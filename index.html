@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Table Editor</title>
+<meta name="description" content="Edit, check and summarise tabular data. Runs entirely in the browser.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tables">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+:root{
+  /* Shared look of Feder, R IDE, Schematic Editor and Table Editor: same greys, font and corners, only the accent differs */
+  --paper:#f6f7f9; --chrome:#ffffff; --line:#d8dce1; --ink:#1b2127; --muted:#5b6570;
+  --hover:#eff1f3; --accent:#a8325e; --accent-soft:#f8e3eb; --on-accent:#ffffff; --bad:#b42318; --bad-soft:#fde8e6;
+  --cell:#ffffff; --grid:#e6e9ec; --field:#ffffff; --shadow:0 2px 10px rgba(23,36,43,.14);
+  color-scheme:light;
+}
+:root.dark{
+  --paper:#121518; --chrome:#1a1e22; --line:#343b42; --ink:#e5e9ed; --muted:#9aa5b0;
+  --hover:#272d33; --accent:#f191b3; --accent-soft:#45202f; --on-accent:#3a0c1d; --bad:#ff9c91; --bad-soft:#4a1f1b;
+  --cell:#15191c; --grid:#262c32; --field:#121518; --shadow:0 2px 12px rgba(0,0,0,.5);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{font-size:14px;height:100%}
+@media (min-width:2560px){html{font-size:17px}}
+body{margin:0;height:100%;overflow:hidden;background:var(--chrome);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.35;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+button,input,select,textarea{font:inherit;color:inherit}
+input,textarea{-webkit-user-select:text;user-select:text}
+[hidden]{display:none!important}
+#app{height:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto;
+  padding:calc(53px + env(safe-area-inset-top)) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+/* iPadOS 26 and later blur the top of an installed web app unless an opaque, fixed, full-width bar sits there. */
+#bar{position:fixed;top:0;left:0;right:0;z-index:6;background-color:var(--chrome);height:calc(53px + env(safe-area-inset-top));display:flex;align-items:center;gap:2px;
+  padding:calc(4px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 4px calc(8px + env(safe-area-inset-left));border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+#bar::-webkit-scrollbar{display:none}
+.brand{flex:none;margin:0 6px 0 4px;width:24px;height:24px}
+.sep{width:1px;height:26px;background:var(--line);margin:0 6px;flex:none}.grow{flex:1}
+.btn{min-width:44px;height:44px;padding:0 10px;border:0;border-radius:8px;background:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;flex:none;white-space:nowrap}
+.btn svg{width:21px;height:21px;flex:none}.btn:disabled{opacity:.35;cursor:default}
+.btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+.btn.main{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 16px}
+@media (hover:hover){.btn:hover:not(:disabled):not(.main):not([aria-pressed=true]){background:var(--hover)}}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#q{width:15rem;min-width:9rem;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--field);padding:0 10px;flex:0 1 auto}
+@media (pointer:coarse){input,select,textarea{font-size:16px!important}}
+#stage{position:relative;min-width:0;min-height:0;background:var(--paper);overflow:hidden}
+#grid{position:absolute;inset:0;overflow:auto;outline:none;overscroll-behavior:contain;font-variant-numeric:tabular-nums}
+#head{position:sticky;top:0;z-index:3;background:var(--chrome);border-bottom:1px solid var(--line)}
+#corner{position:sticky;left:0;z-index:2;height:100%;background:var(--chrome);border-right:1px solid var(--line);cursor:pointer}
+.h{position:absolute;top:0;height:100%;border-right:1px solid var(--line);padding:0 8px;display:flex;align-items:center;gap:5px;font-weight:600;cursor:pointer;overflow:hidden;background:var(--chrome)}
+.h.on{background:var(--accent-soft);color:var(--accent)}
+.h b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.h i{font-style:normal;font-weight:400;font-size:.8rem;color:var(--muted);flex:none}.h.on i{color:inherit}
+.h svg{width:14px;height:14px;flex:none;color:var(--accent)}
+.h .rz{position:absolute;right:0;top:0;bottom:0;width:9px;cursor:col-resize;touch-action:none}
+@media (pointer:coarse){.h .rz{width:20px}}
+#body{position:relative}
+#gut{position:sticky;left:0;z-index:2;height:100%;background:var(--chrome);border-right:1px solid var(--line);cursor:pointer}
+#gut div{position:absolute;left:0;right:0;text-align:right;padding:0 8px;color:var(--muted);font-size:.86rem;border-bottom:1px solid var(--grid)}
+#gut div.on{background:var(--accent-soft);color:var(--accent)}
+#cells{position:absolute;inset:0;cursor:cell}
+.c{position:absolute;padding:0 8px;overflow:hidden;white-space:pre;text-overflow:ellipsis;background:var(--cell);border-right:1px solid var(--grid);border-bottom:1px solid var(--grid)}
+.c.n{text-align:right}.c.calc{color:var(--muted)}.c.bad{background:var(--bad-soft);color:var(--bad)}
+#rng,#act{position:absolute;pointer-events:none}
+#rng{background:color-mix(in srgb,var(--accent) 13%,transparent);border:1px solid var(--accent)}
+#act{border:2px solid var(--accent)}
+#hdl{position:absolute;width:30px;height:30px;margin:-15px;touch-action:none;display:none;z-index:1}
+#hdl::after{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--accent);border:2px solid var(--cell)}
+@media (pointer:coarse){#hdl{display:block}}
+#ed{position:absolute;z-index:1;border:2px solid var(--accent);background:var(--field);padding:0 6px;outline:none;box-shadow:var(--shadow);border-radius:0}
+#more{position:absolute;left:0;height:44px;color:var(--muted)}
+#hint{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:24px;gap:12px;background:var(--paper)}
+#hint strong{font-size:1.4rem}#hint p{margin:0;font-size:1.1rem;max-width:26rem;color:var(--muted)}
+.acts{display:flex;flex-wrap:wrap;gap:6px}.acts .btn{border:1px solid var(--line);font-size:.93rem}#hint .acts{justify-content:center}#hint .btn:not(.main){background:var(--chrome)}
+#panel{width:19.5rem;border-left:1px solid var(--line);overflow-y:auto;padding:12px 14px 24px;background:var(--chrome)}
+#panel h2{font-size:1rem;margin:4px 0 8px}#panel h2.t{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+#panel h3,dialog h3{font-size:.86rem;font-weight:600;color:var(--muted);margin:16px 0 6px}
+.f{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}.f>span{flex:1;min-width:0}
+.f input:not([type=checkbox]),.f select{height:36px;border:1px solid var(--line);border-radius:7px;background:var(--field);padding:0 8px;width:8.8rem;flex:none}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:none;margin:0}
+textarea{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--field);padding:8px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.93rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two input{width:100%;height:36px;border:1px solid var(--line);border-radius:7px;background:var(--field);padding:0 8px;min-width:0}
+.st{display:grid;grid-template-columns:1fr auto;gap:3px 10px;margin:0;font-variant-numeric:tabular-nums}.st dt{color:var(--muted)}.st dd{margin:0;text-align:right;-webkit-user-select:text;user-select:text}
+.st .bad{color:var(--bad)}
+.hist{display:flex;align-items:flex-end;gap:2px;height:72px;margin-top:10px;border-bottom:1px solid var(--line)}
+.hist i{flex:1;background:var(--accent);border-radius:3px 3px 0 0;min-height:0}
+.ax{display:flex;justify-content:space-between;color:var(--muted);font-size:.86rem;margin-top:3px;font-variant-numeric:tabular-nums}
+.val{position:relative;display:flex;align-items:center;gap:9px;min-height:34px;padding:0 6px;border-radius:6px;overflow:hidden;cursor:pointer}
+@media (pointer:coarse){.val{min-height:42px}}
+.val u{position:absolute;left:0;top:3px;bottom:3px;background:var(--accent-soft);border-radius:4px;z-index:0}
+.val span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative}.val em{font-style:normal;color:var(--muted);position:relative;font-variant-numeric:tabular-nums}.val input{position:relative}
+.ph{display:flex;align-items:center;justify-content:space-between}.ph .btn{display:none}
+@media (max-width:820px){.ph{position:sticky;top:-12px;background:var(--chrome);z-index:2;margin:-12px 0 0}.ph .btn{display:inline-flex}}
+.vals{max-height:250px;overflow-y:auto}
+.help{color:var(--muted);font-size:.93rem;margin:6px 0}.help.bad{color:var(--bad)}.help code{color:var(--ink)}
+#foot{grid-column:1/-1;border-top:1px solid var(--line);display:flex;align-items:center;min-height:44px;padding-bottom:env(safe-area-inset-bottom);background:var(--chrome)}
+#tabs{display:flex;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;padding:0 4px}#tabs::-webkit-scrollbar{display:none}
+.tab{height:44px;border:0;background:none;padding:0 12px;cursor:pointer;color:var(--muted);flex:none;max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-top:3px solid transparent}
+.tab[aria-selected=true]{color:var(--ink);font-weight:600;border-top-color:var(--accent)}
+#stat{padding:0 12px;color:var(--muted);display:flex;gap:4px 14px;align-items:center;font-variant-numeric:tabular-nums;white-space:nowrap}#stat b{color:var(--ink);font-weight:600}
+#stat button{border:0;background:var(--accent-soft);color:var(--accent);border-radius:7px;height:32px;padding:0 10px;cursor:pointer}
+#toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--chrome);padding:4px 6px 4px 16px;border-radius:10px;display:flex;align-items:center;gap:8px;min-height:44px;max-width:calc(100% - 24px);z-index:5}
+#toast span{padding-right:10px}#toast button{border:0;background:none;font-weight:600;height:36px;padding:0 10px;cursor:pointer;color:inherit;text-decoration:underline}
+#drop{position:absolute;inset:8px;border:2px dashed var(--accent);border-radius:12px;background:color-mix(in srgb,var(--accent-soft) 88%,transparent);display:grid;place-content:center;font-size:1.2rem;font-weight:600;color:var(--accent);pointer-events:none;z-index:4}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--chrome);color:var(--ink);box-shadow:var(--shadow);width:min(30rem,calc(100vw - 24px));max-height:calc(100% - 24px);padding:18px 20px;overflow-y:auto}
+dialog::backdrop{background:rgba(10,14,18,.4)}dialog h2{font-size:1.15rem;margin:0 0 6px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:6px}.opts .btn{border:1px solid var(--line);justify-content:flex-start;white-space:normal;text-align:left;height:auto;min-height:48px;padding:6px 12px}
+.opts small{display:block;color:var(--muted)}
+.end{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.chk{display:flex;gap:10px;align-items:center;min-height:38px;cursor:pointer}
+.box{max-height:190px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:2px 10px}
+.ms{display:grid;grid-template-columns:1fr 1fr 44px;gap:6px;margin-bottom:6px}.ms select{height:44px;border:1px solid var(--line);border-radius:7px;background:var(--field);padding:0 6px;min-width:0}
+@media (max-width:820px){
+  #app{grid-template-rows:minmax(0,1fr) auto auto}
+  #panel{position:fixed;z-index:5;left:0;right:0;bottom:0;width:auto;max-height:62%;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.18);padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  #foot{flex-direction:column-reverse;align-items:stretch}#stat{min-height:38px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--grid)}
+  #q{width:10rem}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="bar" role="toolbar"></div>
+<div id="app">
+  <div id="stage">
+    <div id="grid" tabindex="0" role="grid"><div id="size"><div id="head"><div id="corner"></div><div id="hs"></div></div>
+      <div id="body"><div id="gut"></div><div id="cells"></div><div id="rng"></div><div id="act"></div><div id="hdl"></div></div></div></div>
+    <div id="hint" hidden></div><div id="drop" hidden></div><div id="toast" role="status" hidden></div>
+  </div>
+  <div id="panel"></div>
+  <div id="foot"><div id="tabs" role="tablist"></div><div id="stat"></div></div>
+</div>
+<dialog id="dlg"></dialog>
+<input id="file" type="file" multiple accept=".csv,.tsv,.txt,.tab,.json,.geojson,.xlsx,.xlsm,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+<script>
+'use strict';
+/* ---------- interface texts: [English, German] ---------- */
+const STRINGS = {
+new:['New table','Neue Tabelle'],open:['Open files','Dateien öffnen'],save:['Save or export','Speichern oder exportieren'],undo:['Undo','Rückgängig'],redo:['Redo','Wiederholen'],
+addRow:['Add row','Zeile hinzufügen'],delSel:['Delete selected rows or columns','Markierte Zeilen oder Spalten löschen'],addCol:['Add column','Spalte hinzufügen'],addF:['Add formula column','Formelspalte hinzufügen'],
+copy:['Copy','Kopieren'],paste:['Paste','Einfügen'],group:['Group and summarise','Gruppieren und auswerten'],search:['Search rows','Zeilen durchsuchen'],theme:['Appearance: {0}','Darstellung: {0}'],auto:['automatic','automatisch'],light:['light','hell'],dark:['dark','dunkel'],
+langT:['Auf Deutsch umstellen','Switch to English'],panel:['Column details','Spaltendetails'],
+rows:['{0} rows','{0} Zeilen'],cols:['{0} columns','{0} Spalten'],rowsOf:['{0} of {1} rows','{0} von {1} Zeilen'],clearF:['Show all','Alle zeigen'],
+sum:['Sum','Summe'],mean:['Mean','Mittelwert'],min:['Minimum','Minimum'],max:['Maximum','Maximum'],median:['Median','Median'],sd:['Standard deviation','Standardabweichung'],count:['Count','Anzahl'],distinct:['Distinct values','Verschiedene Werte'],missing:['Missing','Fehlend'],bad:['Do not fit the type','Passen nicht zum Typ'],values:['Values','Werte'],
+column:['Column','Spalte'],table:['Table','Tabelle'],name:['Name','Name'],type:['Type','Typ'],number:['Number','Zahl'],text:['Text','Text'],date:['Date','Datum'],bool:['Yes/no','Ja/Nein'],decimals:['Decimals','Dezimalstellen'],asIs:['as entered','wie erfasst'],thousands:["Thousands separator (1'000)","Tausendertrennung (1'000)"],
+formula:['Formula','Formel'],toValues:['Turn into fixed values','In feste Werte umwandeln'],applyF:['Apply','Übernehmen'],
+fHelp:['Columns in square brackets, for example <code>[Consumption] / [Population] * 1000</code>. Functions: if, round, abs, sqrt, ln, log10, exp, min, max, coalesce, isblank, year, month, day, left, right, len, upper, lower, trim, replace, contains, text, number. Whole column: total, average, lowest, highest.',
+ 'Spalten in eckigen Klammern, zum Beispiel <code>[Verbrauch] / [Einwohner] * 1000</code>. Funktionen: if, round, abs, sqrt, ln, log10, exp, min, max, coalesce, isblank, year, month, day, left, right, len, upper, lower, trim, replace, contains, text, number. Ganze Spalte: total, average, lowest, highest.'],
+noRes:['{0} rows have no result','{0} Zeilen ohne Ergebnis'],
+eCol:['Unknown column: {0}','Unbekannte Spalte: {0}'],eFn:['Unknown function: {0}','Unbekannte Funktion: {0}'],eCyc:['The formula refers to itself','Die Formel bezieht sich auf sich selbst'],eSyn:['The formula is incomplete or has an error near “{0}”','Die Formel ist unvollständig oder fehlerhaft bei «{0}»'],eAgg:['{0} needs a single column in brackets','{0} braucht genau eine Spalte in Klammern'],eEnd:['end','Ende'],eArg:['{0} has the wrong number of arguments','{0} hat die falsche Anzahl Argumente'],
+stats:['Statistics (visible rows)','Statistik (sichtbare Zeilen)'],sort:['Sort','Sortieren'],asc:['Ascending','Aufsteigend'],desc:['Descending','Absteigend'],noSort:['Original order','Ursprüngliche Reihenfolge'],
+filter:['Filter','Filter'],from:['From','Von'],to:['To','Bis'],contains:['Contains text','Enthält Text'],blank:['Missing values','Fehlende Werte'],bAll:['include','anzeigen'],bHide:['hide','ausblenden'],bOnly:['only these','nur diese'],resetF:['Remove filter','Filter entfernen'],moreV:['{0} more values','{0} weitere Werte'],empty:['(missing)','(fehlend)'],
+replaceT:['Replace in column','In Spalte ersetzen'],find:['Find','Suchen'],repl:['Replace with','Ersetzen durch'],doRepl:['Replace','Ersetzen'],replaced:['{0} cells changed','{0} Zellen geändert'],
+left:['Move left','Nach links'],right:['Move right','Nach rechts'],delCol:['Delete column','Spalte löschen'],arrange:['Arrange','Anordnen'],
+hdrDown:['First row as column names','Erste Zeile als Spaltennamen'],hdrUp:['Column names into first row','Spaltennamen in erste Zeile'],dupTab:['Duplicate table','Tabelle duplizieren'],delTab:['Delete table','Tabelle löschen'],dups:['Remove duplicate rows','Doppelte Zeilen entfernen'],dupN:['{0} duplicate rows removed','{0} doppelte Zeilen entfernt'],
+deleted:['{0} rows deleted','{0} Zeilen gelöscht'],deletedC:['{0} columns deleted','{0} Spalten gelöscht'],deletedT:['Table deleted','Tabelle gelöscht'],
+start:['Open a table','Tabelle öffnen'],startP:['Drop a CSV, Excel or JSON file here, or paste cells copied from Excel.','CSV-, Excel- oder JSON-Datei hierher ziehen oder in Excel kopierte Zellen einfügen.'],example:['Example data','Beispieldaten'],emptyT:['Empty table','Leere Tabelle'],dropH:['Drop to open','Zum Öffnen loslassen'],
+exT:['Example (invented)','Beispiel (erfunden)'],exCols:['Commune|Source|Year|Population|Consumption m³|Measured on|Litres per person and day','Gemeinde|Herkunft|Jahr|Einwohner|Verbrauch m³|Erfasst am|Liter pro Person und Tag'],exSrc:['Spring|Groundwater|Lake','Quelle|Grundwasser|See'],exG:['Commune {0}','Gemeinde {0}'],
+exp:['Save or export','Speichern oder exportieren'],vis:['Only visible rows, in the current order','Nur sichtbare Zeilen in aktueller Reihenfolge'],thisT:['This table','Diese Tabelle'],allT:['All tables','Alle Tabellen'],clip:['Copy to clipboard','In die Zwischenablage kopieren'],
+csv1:['CSV with semicolon','CSV mit Semikolon'],csv1s:['opens directly in Swiss Excel','öffnet direkt im Schweizer Excel'],csv2:['CSV with comma','CSV mit Komma'],csv2s:['for R, Python and QGIS','für R, Python und QGIS'],json:['JSON','JSON'],jsons:['one object per row','ein Objekt pro Zeile'],xlsx:['Excel (.xlsx)','Excel (.xlsx)'],xlsxs:['formulas as values','Formeln als Werte'],proj:['Project file','Projektdatei'],projs:['keeps formulas, filters and formats','behält Formeln, Filter und Formate'],md:['Markdown table','Markdown-Tabelle'],rcode:['R code (tibble)','R-Code (tibble)'],tsv:['For Excel','Für Excel'],
+copied:['Copied','Kopiert'],noCopy:['The browser did not allow copying','Der Browser hat das Kopieren nicht erlaubt'],noPaste:['The browser did not allow pasting here. Use Ctrl+V or Cmd+V.','Der Browser hat das Einfügen hier nicht erlaubt. Nimm Ctrl+V oder Cmd+V.'],saved:['{0} saved','{0} gespeichert'],noSave:['The file was not saved','Die Datei wurde nicht gespeichert'],
+badFile:['{0} could not be read: {1}','{0} konnte nicht gelesen werden: {1}'],eEmpty:['no table found','keine Tabelle gefunden'],eOld:['old .xls format, please save it as .xlsx','altes .xls-Format, bitte als .xlsx speichern'],eZip:['damaged or protected file','beschädigte oder geschützte Datei'],eJson:['not valid JSON','kein gültiges JSON'],opened:['{0} opened','{0} geöffnet'],
+gBy:['Group by','Gruppieren nach'],gCalc:['Calculate','Berechnen'],gAdd:['Add calculation','Berechnung hinzufügen'],gGo:['Create table','Tabelle erstellen'],gNone:['Choose at least one column to group by.','Wähle mindestens eine Spalte zum Gruppieren.'],gT:['{0} by {1}','{0} nach {1}'],n:['Rows','Zeilen'],
+cancel:['Cancel','Abbrechen'],close:['Close','Schliessen'],yes:['yes','ja'],no:['no','nein'],noStore:['The browser cannot save automatically here. Export your data before closing.','Der Browser kann hier nicht automatisch speichern. Exportiere die Daten vor dem Schliessen.'],
+roF:['This column is calculated. Change its formula on the right.','Diese Spalte wird berechnet. Ändere die Formel in den Spaltendetails.'],help:['Double-click or type to edit. Drag to select several cells. Click a column name for statistics and filters.','Zum Bearbeiten doppelklicken oder tippen. Zum Markieren ziehen. Ein Klick auf den Spaltennamen zeigt Statistik und Filter.']
+};
+const store = {get(k){try{return localStorage.getItem('tables-'+k)}catch{return null}},set(k,v){try{localStorage.setItem('tables-'+k,v)}catch{}}};
+let lang = store.get('lang') || (/^de/i.test(navigator.language||'')?'de':'en');
+const L = (k,...a)=>(STRINGS[k]||[k,k])[lang==='de'?1:0].replace(/\{(\d)\}/g,(_,i)=>a[i]).replace(/^1 (doppelte )?(row|column|cell|duplicate row|Zeile|Spalte|Zelle)[sn]\b/,'1 $1$2').replace('1 row have','1 row has');
+const $ = id=>document.getElementById(id), h = s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid = ()=>Math.random().toString(36).slice(2,10);
+const fi = n=>String(n).replace(/\B(?=(\d{3})+$)/g,"'");
+const P = {
+new:'M14 3H6v18h12V7zM14 3v4h4M12 11v6M9 14h6',open:'M3 19V5h6l2 3h10v11z',save:'M12 3v12M7 10l5 5 5-5M4 20h16',undo:'M8 5L3 10l5 5M3 10h11a6 6 0 010 11h-3',redo:'M16 5l5 5-5 5M21 10H10a6 6 0 000 11h3',
+row:'M3 4h18v7H3zM12 15v6M9 18h6',col:'M4 3h7v18H4zM18 9v6M15 12h6',del:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',fx:'M10 20c-3 1-3-2-2-6l2-8c1-3 3-3 5-2M6 10h8M14 13l6 7M20 13l-6 7',copy:'M9 9h11v12H9zM5 15H4V3h11v2',paste:'M8 4H5v17h14V4h-3M8 2h8v5H8zM9 12h6M9 16h6',
+group:'M4 5h16M4 10h9M4 15h12M4 20h6',theme:'M12 3a9 9 0 100 18zM12 3a9 9 0 010 18',panel:'M3 4h18v16H3zM15 4v16',funnel:'M3 5h18l-7 8v6l-4 2v-8z',up:'M12 19V5M6 11l6-6 6 6',down:'M12 5v14M6 13l6 6 6-6',x:'M6 6l12 12M18 6L6 18',plus:'M12 5v14M5 12h14'};
+const ic = n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+
+/* ---------- values ---------- */
+// Stored values: null, number, boolean or string. Dates are strings, YYYY-MM-DD or YYYY-MM-DDTHH:MM[:SS].
+const RE_NUM=/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i, RE_GRP=/^[-+]?\d{1,3}(['’\u00a0\u202f ]\d{3})+(?:[.,]\d+)?$/, RE_ISO=/^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d)?)?$/;
+function toNum(v){
+  if(typeof v==='number')return v; if(typeof v==='boolean')return v?1:0;
+  let s=String(v).trim(); if(RE_GRP.test(s))s=s.replace(/['’\u00a0\u202f ]/g,'');
+  if(/^[-+]?\d*,\d+$/.test(s))s=s.replace(',','.');
+  if(!RE_NUM.test(s))return undefined; const n=Number(s); return Number.isFinite(n)?n:undefined;
+}
+function toDate(v){
+  if(typeof v!=='string')return undefined; const s=v.trim(); let m,y,mo,d,t;
+  if((m=/^(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d?:\d\d(?::\d\d)?)(?:\.0+)?)?$/.exec(s)))[,y,mo,d,t]=m;
+  else if((m=/^(\d\d?)\.(\d\d?)\.(\d{4})(?:,? (\d\d?:\d\d(?::\d\d)?))?$/.exec(s)))[,d,mo,y,t]=m; else return undefined;
+  const x=new Date(Date.UTC(+y,mo-1,+d)); if(+y<100||x.getUTCMonth()!==mo-1||x.getUTCDate()!==+d)return undefined;
+  if(t){const p=t.split(':');if(+p[0]>23||+p[1]>59||+(p[2]||0)>59)return undefined; t='T'+t.padStart(t.length+(p[0].length<2?1:0),'0')}
+  return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}${t||''}`;
+}
+const BT=new Set(['true','yes','ja','wahr','oui']),BF=new Set(['false','no','nein','falsch','non']);
+function toBool(v){if(typeof v==='boolean')return v; if(v===1||v===0)return !!v; const s=String(v).trim().toLowerCase(); return BT.has(s)?true:BF.has(s)?false:undefined}
+// A value that does not fit the column type stays as text and is marked, so nothing gets lost.
+function conv(v,type){
+  if(v===null||v===undefined||v==='')return null;
+  if(type==='text')return typeof v==='boolean'?(v?'true':'false'):String(v);
+  const r=type==='number'?toNum(v):type==='date'?toDate(v):toBool(v); return r===undefined?String(v):r;
+}
+const isBad=(v,type)=>v!==null&&(type==='number'?typeof v!=='number':type==='date'?!RE_ISO.test(v):type==='bool'?typeof v!=='boolean':false);
+function inferCol(vals){
+  let n=0,num=true,date=true,bool=true,c3=0,cx=0,us=0;
+  for(const v of vals){
+    if(v===null||v===''||v==='NA')continue; n++;
+    if(typeof v==='number'){date=bool=false;continue} if(typeof v==='boolean'){num=date=false;continue}
+    const s=v.trim();
+    if(num){
+      if(/^[-+]?0\d/.test(s)||s.replace(/\D/g,'').length>15&&!/[.e]/i.test(s))num=false; // codes with leading zeros, long identifiers
+      else if(/^[-+]?\d{1,3}(,\d{3}){2,}(\.\d+)?$|^[-+]?\d{1,3}(,\d{3})+\.\d+$/.test(s))us++;
+      else if(/^[-+]?[1-9]\d{0,2},\d{3}$/.test(s))c3++;
+      else if(toNum(s)===undefined)num=false; else if(s.includes(','))cx++;
+    }
+    if(date&&toDate(s)===undefined)date=false; if(bool&&!/^(true|false)$/i.test(s))bool=false;
+    if(!num&&!date&&!bool)break;
+  }
+  if(!n)return{type:'text'}; if(bool)return{type:'bool'}; if(date)return{type:'date'};
+  if(num&&!(us&&cx)&&!(c3&&!us&&!cx))return{type:'number',us:us>0}; return{type:'text'};
+}
+function makeTable(name,names,rows,hints=[]){
+  const used=new Set(), W=names.length;
+  const cols=names.map((x,i)=>{let b=String(x??'').replace(/[\[\]\r\n]+/g,' ').trim()||`${L('column')} ${i+1}`,k=b,j=2;while(used.has(k.toLowerCase()))k=b+' '+j++;used.add(k.toLowerCase());return{id:uid(),name:k,type:'text',w:0}});
+  const out=rows.map(r=>{const a=new Array(W);for(let i=0;i<W;i++)a[i]=r[i]===undefined||r[i]===''?null:r[i];return a});
+  cols.forEach((c,i)=>{const t=hints[i]?{type:hints[i]}:inferCol(out.map(r=>r[i])); c.type=t.type;
+    for(const r of out){let v=r[i]; if(v===null)continue; if(t.type!=='text'&&v==='NA')v=null; else if(t.us&&typeof v==='string')v=v.replace(/,/g,''); r[i]=conv(v,t.type)}});
+  const t={id:uid(),name:String(name||L('table')).slice(0,60),cols,rows:out,sort:[],filters:{},q:''}; cols.forEach((c,i)=>c.w=autoW(t,i)); return t;
+}
+function autoW(t,i){let m=t.cols[i].name.length+7;const c=t.cols[i],n=Math.min(t.rows.length,200);for(let k=0;k<n;k++)m=Math.max(m,show(t.rows[k][i],c).length+2);return Math.round(Math.min(320,Math.max(76,m*8+8)))}
+function show(v,c){
+  if(v===null||v===undefined)return''; if(typeof v==='boolean')return L(v?'yes':'no');
+  if(typeof v==='number'){
+    let s=c&&c.dec!=null&&c.dec!==''?v.toFixed(+c.dec):String(Math.abs(v)>=1e15||v&&Math.abs(v)<1e-6?v:+v.toPrecision(12));
+    if(c&&c.sep&&!/e/.test(s))s=s.replace(/^(-?)(\d+)/,(_,a,b)=>a+fi(b)); return s}
+  if(c&&c.type==='date'&&RE_ISO.test(v))return v.slice(8,10)+'.'+v.slice(5,7)+'.'+v.slice(0,4)+(v.length>10?' '+v.slice(11):'');
+  return v;
+}
+
+/* ---------- formulas: a small parser, no eval ---------- */
+const asN=v=>v===null?null:typeof v==='number'?v:toNum(v)??null, fin=n=>typeof n==='number'&&!Number.isFinite(n)?null:n;
+const num1=f=>a=>{const x=asN(a);return x===null?null:fin(f(x))}, str1=f=>a=>a===null?null:f(String(a));
+const FN={round:[1,2,(a,d)=>{const x=asN(a);if(x===null)return null;const p=10**(d===undefined?0:asN(d)||0);return fin(Math.sign(x)*Math.round(Math.abs(x)*p*(1+Number.EPSILON))/p)}],
+abs:[1,1,num1(Math.abs)],sqrt:[1,1,num1(Math.sqrt)],ln:[1,1,num1(Math.log)],log10:[1,1,num1(Math.log10)],exp:[1,1,num1(Math.exp)],
+min:[1,99,(...a)=>{a=a.map(asN).filter(x=>x!==null);return a.length?Math.min(...a):null}],max:[1,99,(...a)=>{a=a.map(asN).filter(x=>x!==null);return a.length?Math.max(...a):null}],
+coalesce:[1,99,(...a)=>a.find(x=>x!==null)??null],isblank:[1,1,a=>a===null],
+year:[1,1,a=>RE_ISO.test(a)?+a.slice(0,4):null],month:[1,1,a=>RE_ISO.test(a)?+a.slice(5,7):null],day:[1,1,a=>RE_ISO.test(a)?+a.slice(8,10):null],
+left:[2,2,(a,n)=>a===null?null:String(a).slice(0,Math.max(0,asN(n)||0))],right:[2,2,(a,n)=>{n=asN(n)||0;return a===null?null:n<=0?'':String(a).slice(-n)}],len:[1,1,a=>a===null?0:String(a).length],
+upper:[1,1,str1(s=>s.toUpperCase())],lower:[1,1,str1(s=>s.toLowerCase())],trim:[1,1,str1(s=>s.trim())],replace:[3,3,(a,b,c)=>a===null?null:String(a).split(String(b??'')).join(String(c??''))],
+contains:[2,2,(a,b)=>a!==null&&String(a).toLowerCase().includes(String(b??'').toLowerCase())],text:[1,1,str1(s=>s)],number:[1,1,asN]};
+const AGG={total:a=>a.reduce((x,y)=>x+y,0),average:a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null,lowest:a=>a.reduce((x,y)=>Math.min(x,y),Infinity),highest:a=>a.reduce((x,y)=>Math.max(x,y),-Infinity)};
+const dayNo=s=>Date.UTC(+s.slice(0,4),s.slice(5,7)-1,+s.slice(8,10),+s.slice(11,13)||0,+s.slice(14,16)||0,+s.slice(17,19)||0)/864e5;
+function cmp(a,b){if(typeof a==='number'&&typeof b==='number')return a-b; if(typeof a==='number'||typeof b==='number'){const x=asN(a),y=asN(b);if(x!==null&&y!==null)return x-y} a=String(a);b=String(b);return a<b?-1:a>b?1:0}
+function compile(src,t){
+  const tk=[],re=/\s*(?:(\d+\.?\d*(?:e[-+]?\d+)?|\.\d+)|"((?:[^"]|"")*)"|\[([^\]]*)\]|([a-zäöü_]\w*)|(<=|>=|<>|!=|[-+*\/^&=<>(),;]))/iy; let p=0;
+  while(p<src.length){if(!src.slice(p).trim())break; re.lastIndex=p; const m=re.exec(src); if(!m)throw L('eSyn',src.slice(p).trim().slice(0,10)); p=re.lastIndex;
+    tk.push(m[1]!==undefined?{n:+m[1]}:m[2]!==undefined?{s:m[2].replace(/""/g,'"')}:m[3]!==undefined?{c:m[3]}:m[4]!==undefined?{w:m[4].toLowerCase()}:{o:m[5]})}
+  let i=0; const deps=new Set(), is=o=>tk[i]&&(tk[i].o===o||tk[i].w===o)&&++i, lab=()=>{const x=tk[i];return x?String(x.o??x.w??x.c??x.s??x.n):L('eEnd')};
+  const need=o=>{if(!is(o))throw L('eSyn',lab())};
+  const col=n=>{const k=t.cols.findIndex(c=>c.name.toLowerCase()===n.trim().toLowerCase()); if(k<0)throw L('eCol',n); deps.add(k); return k};
+  const ar=(a,b,f)=>r=>{const x=asN(a(r)),y=asN(b(r));return x===null||y===null?null:fin(f(x,y))};
+  const chain=(next,ops)=>()=>{let a=next();for(;;){const o=Object.keys(ops).find(is);if(!o)return a;a=ops[o](a,next())}};
+  function prim(){
+    const x=tk[i++]; if(!x)throw L('eSyn',L('eEnd')); if('n' in x)return()=>x.n; if('s' in x)return()=>x.s; if('c' in x){const k=col(x.c);return r=>r[k]}
+    if(x.o==='('){const e=or();need(')');return e}
+    if(x.w){ if(x.w==='true'||x.w==='false')return()=>x.w==='true';
+      if(!tk[i]||tk[i].o!=='(')throw L('eSyn',x.w); i++;
+      if(Object.hasOwn(AGG,x.w)){const c=tk[i++];if(!c||!('c' in c))throw L('eAgg',x.w);const k=col(c.c);need(')');let v,done;return()=>{if(!done){const a=[];for(const r of cur)if(typeof r[k]==='number')a.push(r[k]);v=a.length?AGG[x.w](a):null;done=true}return v}}
+      const a=[]; if(!is(')')){do a.push(or());while(is(',')||is(';'));need(')')}
+      if(x.w==='if'){if(a.length<2||a.length>3)throw L('eArg','if');return r=>a[0](r)===true?a[1](r):a[2]?a[2](r):null}
+      if(!Object.hasOwn(FN,x.w))throw L('eFn',x.w); const[lo,hi,f]=FN[x.w]; if(a.length<lo||a.length>hi)throw L('eArg',x.w); return r=>f(...a.map(g=>g(r)))}
+    i--; throw L('eSyn',lab());
+  }
+  const un=()=>{if(is('-')){const a=un();return r=>{const x=asN(a(r));return x===null?null:-x}} if(is('+'))return un(); const a=prim(); if(is('^')){const b=un();return ar(a,b,(x,y)=>x**y)} return a};
+  const mul=chain(un,{'*':(a,b)=>ar(a,b,(x,y)=>x*y),'/':(a,b)=>ar(a,b,(x,y)=>x/y)});
+  const add=chain(mul,{'+':(a,b)=>ar(a,b,(x,y)=>x+y),'-':(a,b)=>r=>{const x=a(r),y=b(r);if(typeof x==='string'&&typeof y==='string'&&RE_ISO.test(x)&&RE_ISO.test(y))return dayNo(x)-dayNo(y);const u=asN(x),v=asN(y);return u===null||v===null?null:u-v}});
+  const cat=chain(add,{'&':(a,b)=>r=>{const x=a(r),y=b(r);return x===null&&y===null?null:String(x??'')+String(y??'')}});
+  const C=f=>(a,b)=>r=>{const x=a(r),y=b(r);return x===null||y===null?null:f(cmp(x,y))};
+  const cp=chain(cat,{'<=':C(x=>x<=0),'>=':C(x=>x>=0),'<>':C(x=>x!==0),'!=':C(x=>x!==0),'=':C(x=>x===0),'<':C(x=>x<0),'>':C(x=>x>0)});
+  const not=()=>is('not')?(a=>r=>{const x=a(r);return x===null?null:!x})(not()):cp();
+  const and=chain(not,{and:(a,b)=>r=>a(r)===true&&b(r)===true}), or=chain(and,{or:(a,b)=>r=>a(r)===true||b(r)===true});
+  let cur=[]; if(!tk.length)throw L('eSyn',L('eEnd')); const f=or(); if(i<tk.length)throw L('eSyn',lab()); return{f,deps,bind:rows=>{cur=rows}};
+}
+// Recalculates all formula columns of a table in dependency order. Works on fresh row copies.
+function recalc(t){
+  const fs=t.cols.map((c,i)=>c.formula!=null?i:-1).filter(i=>i>=0); if(!fs.length)return;
+  t.rows=t.rows.map(r=>r.slice()); t.cols=t.cols.map(c=>c.formula!=null?{...c,err:null}:c);
+  const comp={},state={};
+  const run=k=>{ if(state[k]===2)return; if(state[k]===1)throw L('eCyc'); state[k]=1; const c=t.cols[k];
+    try{comp[k]=compile(c.formula,t); for(const d of comp[k].deps)if(t.cols[d].formula!=null){run(d);if(t.cols[d].err)throw t.cols[d].err}
+      comp[k].bind(t.rows); let n=0,b=0,d=0,s=0;
+      for(const r of t.rows){const v=comp[k].f(r)??null; r[k]=v; if(v===null)continue; typeof v==='number'?n++:typeof v==='boolean'?b++:RE_ISO.test(v)?d++:s++}
+      c.type=s||(n>0)+(b>0)+(d>0)>1?'text':b?'bool':d?'date':'number'; if(c.type==='text')for(const r of t.rows)r[k]=conv(r[k],'text');
+    }catch(e){c.err=typeof e==='string'?e:L('eCyc'); for(const r of t.rows)r[k]=null}
+    state[k]=2};
+  fs.forEach(run);
+}
+
+/* ---------- state, undo, automatic saving ---------- */
+let S={tables:[],active:null}, past=[], future=[], view=[], sel={ar:0,ac:0,fr:0,fc:0,kind:'cell'};
+const T=()=>S.tables.find(t=>t.id===S.active);
+function push(){past.push(S); const big=(T()?.rows.length||0)>5e4; while(past.length>(big?20:100))past.shift(); future=[]}
+// Every change builds new row and column arrays, so an undo step is just the previous state.
+function commit(fn,o={}){
+  const t0=T(); if(!t0)return; const t={...t0,cols:t0.cols.slice(),rows:t0.rows.slice(),sort:t0.sort.slice(),filters:{...t0.filters}};
+  if(fn(t)===false)return; if(!o.look)recalc(t); push(); S={...S,tables:S.tables.map(x=>x.id===t.id?t:x)}; if(!o.keep)calcView(); else if(o.view)view=o.view; changed();
+}
+function addTables(ts){push(); S={tables:[...S.tables,...ts],active:ts[0].id}; resetSel(); calcView(); changed(); $('grid').scrollTo(0,0)}
+function travel(a,b){if(!a.length)return; b.push(S); S=a.pop(); calcView(); changed()}
+const undo=()=>{closeEd(false);travel(past,future)}, redo=()=>{closeEd(false);travel(future,past)};
+function resetSel(){sel={ar:0,ac:0,fr:0,fc:0,kind:'cell'}}
+const coll=new Intl.Collator(['de-CH','en'],{numeric:true,sensitivity:'base'});
+function passes(t,f,c,v){
+  if(v===null)return f.blank==='only'||f.blank!=='hide'&&!f.vals&&f.min==null&&f.max==null&&!f.text||!!f.vals&&f.vals.includes(null)&&f.blank!=='hide';
+  if(f.blank==='only')return false; if(f.vals&&!f.vals.includes(v))return false;
+  if(f.min!=null&&(isBad(v,c.type)||v<f.min))return false; if(f.max!=null&&(isBad(v,c.type)||(c.type==='date'?v.slice(0,f.max.length)>f.max:v>f.max)))return false;
+  return !f.text||show(v,c).toLowerCase().includes(f.text.toLowerCase());
+}
+function calcView(){
+  const t=T(); if(!t){view=[];return}
+  const fs=Object.entries(t.filters).map(([id,f])=>[t.cols.findIndex(c=>c.id===id),f]).filter(x=>x[0]>=0), q=t.q.trim().toLowerCase(); view=[];
+  t.rows.forEach((r,i)=>{for(const[k,f]of fs)if(!passes(t,f,t.cols[k],r[k]))return; if(q&&!r.some((v,k)=>v!==null&&show(v,t.cols[k]).toLowerCase().includes(q)))return; view.push(i)});
+  const so=t.sort.map(s=>[t.cols.findIndex(c=>c.id===s.id),s.d]).filter(x=>x[0]>=0);
+  if(so.length)view.sort((a,b)=>{for(const[k,d]of so){const x=t.rows[a][k],y=t.rows[b][k]; if(x===y)continue; if(x===null)return 1; if(y===null)return-1;
+    const s=typeof x==='number'&&typeof y==='number'?x-y:typeof x==='number'?-1:typeof y==='number'?1:typeof x==='boolean'?x-y:coll.compare(x,y); if(s)return s*d} return a-b});
+}
+let dbp=null, saveT=0, warned=false;
+const db=()=>dbp||=new Promise((ok,no)=>{const r=indexedDB.open('table-editor',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function persist(){clearTimeout(saveT);saveT=0;try{const d=await db();await new Promise((ok,no)=>{const x=d.transaction('kv','readwrite');x.objectStore('kv').put(S,'state');x.oncomplete=ok;x.onerror=x.onabort=()=>no(x.error)})}catch{if(!warned){warned=true;toast(L('noStore'))}}}
+async function restore(){try{const d=await db();return await new Promise((ok,no)=>{const r=d.transaction('kv').objectStore('kv').get('state');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}catch{return null}}
+function changed(){clampSel(); clearTimeout(saveT); saveT=setTimeout(persist,500); renderAll()}
+
+/* ---------- grid ---------- */
+const coarse=matchMedia('(pointer:coarse)'); let RH=30,HH=36,G=52,X=[0];
+const grid=$('grid');
+function layout(){
+  const t=T(),z=parseFloat(getComputedStyle(document.documentElement).fontSize)/14; RH=Math.round((coarse.matches?38:30)*z);HH=Math.round((coarse.matches?46:36)*z);
+  G=Math.max(46,String(t?t.rows.length:0).length*9+22)*z; X=[0]; if(t)for(const c of t.cols)X.push(X.at(-1)+c.w*z);
+  $('size').style.width=G+X.at(-1)+60+'px'; $('head').style.height=HH+'px'; $('corner').style.width=$('gut').style.width=G+'px'; $('body').style.height=view.length*RH+60+'px';
+}
+const TI={number:'123',text:'abc',date:'31.12.',bool:'✓✗'};
+function R(){const a=sel;return{r0:Math.min(a.ar,a.fr),r1:Math.max(a.ar,a.fr),c0:Math.min(a.ac,a.fc),c1:Math.max(a.ac,a.fc)}}
+function draw(){
+  const t=T(); if(!t)return; const st=grid.scrollTop,sl=grid.scrollLeft,H=grid.clientHeight,W=grid.clientWidth;
+  const r0=Math.max(0,Math.floor(st/RH)-4),r1=Math.min(view.length,Math.ceil((st+H)/RH)+4); let c0=0; while(c0<t.cols.length&&X[c0+1]<sl)c0++; let c1=c0; while(c1<t.cols.length&&X[c1]<sl+W)c1++;
+  const s=R(),z=[],g=[],hd=[],has=t.cols.length&&(view.length||sel.kind==='col');
+  for(let c=c0;c<c1;c++){const k=t.cols[c],so=t.sort.find(x=>x.id===k.id),on=has&&c>=s.c0&&c<=s.c1;
+    hd.push(`<div class="h${on?' on':''}" role="columnheader" data-c="${c}" title="${h(k.name)}" style="left:${G+X[c]}px;width:${X[c+1]-X[c]}px"><b>${h(k.name)}</b>${t.filters[k.id]?ic('funnel'):''}${so?ic(so.d>0?'up':'down'):''}<i>${k.formula!=null?'fx':TI[k.type]}</i><span class="rz" data-rz="${c}"></span></div>`)}
+  for(let r=r0;r<r1;r++){const row=t.rows[view[r]],y=r*RH; g.push(`<div class="${has&&r>=s.r0&&r<=s.r1?'on':''}" style="top:${y}px;height:${RH}px;line-height:${RH-1}px">${view[r]+1}</div>`);
+    for(let c=c0;c<c1;c++){const k=t.cols[c],v=row[c]; let x=show(v,k); if(x.length>300)x=x.slice(0,300);
+      z.push(`<div class="c${k.type==='number'?' n':''}${k.formula!=null?' calc':''}${isBad(v,k.type)?' bad':''}" style="left:${G+X[c]}px;top:${y}px;width:${X[c+1]-X[c]}px;height:${RH}px;line-height:${RH-1}px">${h(x.replace(/\r?\n/g,' ↵ '))}</div>`)}}
+  $('hs').innerHTML=hd.join(''); $('gut').innerHTML=g.join('');
+  $('cells').innerHTML=z.join('')+`<button class="btn" id="more" data-a="addRow" style="top:${view.length*RH+6}px;left:${G+4+sl}px">${ic('plus')}${L('addRow')}</button>`;
+  const vis=has&&view.length>0, multi=vis&&(s.r0!==s.r1||s.c0!==s.c1); $('rng').hidden=!multi;$('act').hidden=!vis;$('hdl').hidden=!vis;
+  const pos=(e,a,b,c,d)=>e.style.cssText=`left:${G+X[c]-1}px;top:${a*RH-1}px;width:${X[d+1]-X[c]+1}px;height:${(b-a+1)*RH+1}px`;
+  if(vis){pos($('rng'),s.r0,s.r1,s.c0,s.c1);pos($('act'),sel.ar,sel.ar,sel.ac,sel.ac);$('hdl').style.cssText=`left:${G+X[s.c1+1]}px;top:${(s.r1+1)*RH}px`}
+}
+let raf=0; const redraw=()=>{raf||=requestAnimationFrame(()=>{raf=0;draw()})};
+grid.addEventListener('scroll',redraw,{passive:true}); new ResizeObserver(redraw).observe(grid);
+function clampSel(){const t=T();if(!t)return;const r=Math.max(0,view.length-1),c=Math.max(0,t.cols.length-1),q=(v,m)=>Math.min(Math.max(0,v),m);
+  sel.ar=q(sel.ar,r);sel.fr=q(sel.fr,r);sel.ac=q(sel.ac,c);sel.fc=q(sel.fc,c);if(sel.kind==='col'){sel.ar=0;sel.fr=r}if(sel.kind==='row'){sel.ac=0;sel.fc=c}}
+function select(r,c,ext,kind='cell'){
+  const old=sel.ac; if(ext){sel.fr=r;sel.fc=c;if(kind!==sel.kind)sel.kind='cell'}else sel={ar:r,ac:c,fr:r,fc:c,kind}; clampSel(); draw(); stat(); buttons(); if(sel.ac!==old)panelSoon();
+}
+function reveal(r=sel.fr,c=sel.fc){const y=r*RH,x=X[c],W=grid.clientWidth-G,H=grid.clientHeight-HH;
+  if(y<grid.scrollTop)grid.scrollTop=y;else if(y+RH>grid.scrollTop+H)grid.scrollTop=y+RH-H+2; if(x<grid.scrollLeft)grid.scrollLeft=x;else if(X[c+1]>grid.scrollLeft+W)grid.scrollLeft=Math.min(x,X[c+1]-W+2)}
+function hit(e){const b=grid.getBoundingClientRect(),x=e.clientX-b.left+grid.scrollLeft-G,y=e.clientY-b.top+grid.scrollTop-HH,n=T().cols.length;let c=0;while(c<n-1&&X[c+1]<=x)c++;return{r:Math.min(view.length-1,Math.max(0,Math.floor(y/RH))),c,out:y>=view.length*RH||x>=X[n]}}
+let drag=null,last={t:0};
+grid.addEventListener('pointerdown',e=>{
+  const t=T(); if(!t||e.button||e.target.closest('#ed,#more'))return; const rz=e.target.closest('[data-rz]');
+  if(rz){const c=+rz.dataset.rz;drag={rz:c,x:e.clientX,w:t.cols[c].w,z:(X[c+1]-X[c])/t.cols[c].w};grid.setPointerCapture(e.pointerId);e.preventDefault();return}
+  if(e.target.id==='hdl'){drag={k:sel.kind==='cell'?'cell':sel.kind};grid.setPointerCapture(e.pointerId);e.preventDefault();return}
+  if(e.pointerType==='touch')return; const b=grid.getBoundingClientRect(); if(e.clientX>b.left+grid.clientWidth||e.clientY>b.top+grid.clientHeight)return;
+  drag={k:pick(e)}; if(!drag.k)drag=null; else if(e.detail<2)grid.setPointerCapture(e.pointerId);
+});
+function pick(e){
+  closeEd(true); const t=T(),hc=e.target.closest('.h'); grid.focus({preventScroll:true}); if(!t.cols.length)return null;
+  if(e.target.id==='corner'){sel={ar:0,ac:0,fr:view.length-1,fc:t.cols.length-1,kind:'cell'};select(view.length-1,t.cols.length-1,true);return null}
+  if(hc){const c=+hc.dataset.c,again=sel.kind==='col'&&sel.ac===c;if(e.shiftKey){sel.kind='col';select(view.length-1,c,true,'col')}else select(0,c,false,'col'); if(e.pointerType==='touch'&&again&&!panelOn())setPanel(true);return'col'}
+  if(!view.length)return null; const p=hit(e); if(e.target.closest('#gut')){if(e.shiftKey){sel.kind='row';select(p.r,0,true,'row')}else select(p.r,0,false,'row');return'row'}
+  if(p.out)return null; select(p.r,p.c,e.shiftKey);return'cell';
+}
+grid.addEventListener('pointermove',e=>{
+  if(!drag)return; if(drag.rz!==undefined){drag.nw=Math.round(Math.min(900,Math.max(44,drag.w+(e.clientX-drag.x)/drag.z)));const t=T();t.cols[drag.rz].w=drag.nw;layout();redraw();return}
+  const p=hit(e),b=grid.getBoundingClientRect(); if(e.clientY>b.bottom-24)grid.scrollTop+=RH;else if(e.clientY<b.top+HH)grid.scrollTop-=RH; if(e.clientX>b.right-20)grid.scrollLeft+=30;else if(e.clientX<b.left+G)grid.scrollLeft-=30;
+  if(p.r!==sel.fr||p.c!==sel.fc){if(drag.k==='col')select(sel.fr,p.c,true,'col');else if(drag.k==='row')select(p.r,sel.fc,true,'row');else select(p.r,p.c,true)}
+});
+const endDrag=()=>{if(drag?.nw)changed();drag=null}; grid.addEventListener('pointerup',endDrag);grid.addEventListener('pointercancel',endDrag);
+grid.addEventListener('click',e=>{
+  if(!T()||e.target.closest('#ed,#more,#hdl'))return; const rz=e.target.closest('[data-rz]'),now=Date.now();
+  if(rz){if(now-last.t<400&&last.rz===rz.dataset.rz){const t=T(),c=+last.rz;t.cols[c].w=autoW(t,c);changed()}last={t:now,rz:rz.dataset.rz};return}
+  if(e.pointerType==='touch'&&!pick(e))return; const hc=e.target.closest('.h'),key=hc?'h'+hc.dataset.c:sel.fr+':'+sel.fc;
+  if(now-last.t<400&&last.key===key){last={t:0};if(hc){setPanel(true);renderPanel();if(e.pointerType!=='touch')$('cname')?.select()}else if(sel.kind==='cell'&&!e.target.closest('#gut'))edit()}else last={t:now,key};
+});
+
+/* ---------- editing ---------- */
+let ed=null;
+function edit(ch){
+  const t=T(); if(!t||!view.length||!t.cols.length)return; const r=sel.ar,c=sel.ac,k=t.cols[c]; if(k.formula!=null){toast(L('roF'));return}
+  const v=t.rows[view[r]][c]; if(k.type==='bool'&&ch===undefined){setCells([[view[r],c,v===true?false:v===false?null:true]]);return}
+  closeEd(true); select(r,c); reveal(r,c); const i=ed=document.createElement('input'); i.id='ed'; i.setAttribute('aria-label',k.name); i.autocapitalize='off'; i.autocomplete='off'; i.spellcheck=false; if(k.type==='number')i.inputMode='decimal';
+  i.value=ch??(typeof v==='number'?String(v):show(v,k)); i.style.cssText=`left:${G+X[c]-1}px;top:${r*RH-1}px;width:${Math.max(X[c+1]-X[c]+1,140)}px;height:${RH+1}px`; i._={row:view[r],c,start:i.value,ch:ch!==undefined,old:v};
+  i.onkeydown=e=>{e.stopPropagation(); if(e.isComposing)return; if(e.key==='Escape'){closeEd(false);grid.focus({preventScroll:true})}else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();closeEd(true);grid.focus({preventScroll:true});e.key==='Enter'?move(e.shiftKey?-1:1,0):tab(e.shiftKey)}else if(ch!==undefined&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();closeEd(true);grid.focus({preventScroll:true});move(e.key==='ArrowDown'?1:-1,0)}};
+  i.onblur=()=>closeEd(true); $('body').append(i); i.focus({preventScroll:true}); if(ch===undefined)i.select();
+}
+function closeEd(ok){const i=ed;if(!i)return;ed=null;const m=i._,x=i.value;i.onblur=null;i.remove();if(ok&&(m.ch||x!==m.start))setCells([[m.row,m.c,conv(x.trim()===''?null:x,T().cols[m.c].type)]])}
+function setCells(list){
+  const t=T(); list=list.filter(([r,c,v])=>t.cols[c]&&t.cols[c].formula==null&&t.rows[r][c]!==v); if(!list.length)return 0;
+  commit(t=>{const own=new Set();for(const[r,c,v]of list){if(!own.has(r)){own.add(r);t.rows[r]=t.rows[r].slice()}t.rows[r][c]=v}},{keep:true}); return list.length;
+}
+function move(dr,dc,ext){const r=ext?sel.fr:sel.ar,c=ext?sel.fc:sel.ac;select(Math.min(view.length-1,Math.max(0,r+dr)),Math.min(T().cols.length-1,Math.max(0,c+dc)),ext);reveal()}
+function tab(back){const n=T().cols.length,r=sel.ar,c=sel.ac;if(back){if(c)select(r,c-1);else if(r)select(r-1,n-1)}else if(c<n-1)select(r,c+1);else if(r<view.length-1)select(r+1,0);else{A.addRow();return}reveal()}
+grid.addEventListener('keydown',e=>{
+  const t=T(); if(!t||e.target!==grid)return; const m=e.ctrlKey||e.metaKey,k=e.key,pg=Math.floor((grid.clientHeight-HH)/RH)-1; let ok=true;
+  if(k==='ArrowDown')move(m?1e9:1,0,e.shiftKey);else if(k==='ArrowUp')move(m?-1e9:-1,0,e.shiftKey);else if(k==='ArrowLeft')move(0,m?-1e9:-1,e.shiftKey);else if(k==='ArrowRight')move(0,m?1e9:1,e.shiftKey);
+  else if(k==='PageDown')move(pg,0,e.shiftKey);else if(k==='PageUp')move(-pg,0,e.shiftKey);else if(k==='Home')move(m?-1e9:0,-1e9,e.shiftKey);else if(k==='End')move(m?1e9:0,1e9,e.shiftKey);
+  else if(k==='Tab'&&view.length&&!(e.shiftKey?sel.ar+sel.ac===0:false))tab(e.shiftKey);else if(k==='Enter'||k==='F2')edit();
+  else if(k==='Delete'||k==='Backspace')clearSel();
+  else if(m&&k.toLowerCase()==='a'){sel={ar:0,ac:0,fr:view.length-1,fc:t.cols.length-1,kind:'cell'};select(view.length-1,t.cols.length-1,true)}
+  else if(m&&k.toLowerCase()==='d'){const s=R(),l=[],top=s.r0===s.r1&&s.r0>0?s.r0-1:s.r0;for(let r=top+1;r<=s.r1;r++)for(let c=s.c0;c<=s.c1;c++)l.push([view[r],c,t.rows[view[top]][c]]);setCells(l)}
+  else if(!m&&!e.altKey&&k===' '&&t.cols[sel.ac]?.type==='bool')edit(); else if(k.length===1&&!m&&!e.isComposing)edit(k); else ok=false;
+  if(ok)e.preventDefault();
+});
+function clearSel(){const s=R(),l=[];for(let r=s.r0;r<=s.r1&&r<view.length;r++)for(let c=s.c0;c<=s.c1;c++)l.push([view[r],c,null]);setCells(l)}
+document.addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey)||$('dlg').open)return; const k=e.key.toLowerCase(),inp=e.target.matches?.('input,textarea');
+  if(k==='z'&&!inp){e.preventDefault();e.shiftKey?redo():undo()}else if(k==='y'&&!inp){e.preventDefault();redo()}else if(k==='s'){e.preventDefault();closeEd(true);A.save()}else if(k==='o'){e.preventDefault();A.open()}else if(k==='f'&&T()){e.preventDefault();$('q').focus();$('q').select()}
+});
+
+/* ---------- clipboard ---------- */
+const raw=v=>v===null?'':typeof v==='boolean'?(v?'TRUE':'FALSE'):String(v).replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d(:\d\d)?)$/,'$1 $2');
+const qt=(s,d)=>s.includes(d)||/["\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
+function selText(){const t=T(),s=R(),o=[];if(!view.length)return'';if(sel.kind==='col')o.push(t.cols.slice(s.c0,s.c1+1).map(c=>qt(c.name,'\t')).join('\t'));for(let r=s.r0;r<=s.r1;r++)o.push(t.rows[view[r]].slice(s.c0,s.c1+1).map(v=>qt(raw(v),'\t')).join('\t'));return o.join('\n')}
+const free=e=>!$('dlg').open&&!e.target.closest?.('input,textarea,select');
+document.addEventListener('copy',e=>{if(T()&&free(e)&&!String(getSelection())){e.clipboardData.setData('text/plain',selText());e.preventDefault();toast(L('copied'))}});
+document.addEventListener('cut',e=>{if(T()&&free(e)&&!String(getSelection())){e.clipboardData.setData('text/plain',selText());e.preventDefault();clearSel()}});
+document.addEventListener('paste',e=>{if(!free(e))return;const f=[...e.clipboardData.files].filter(f=>!f.type.startsWith('image/')),x=e.clipboardData.getData('text/plain');if(x){e.preventDefault();paste(x)}else if(f.length){e.preventDefault();openFiles(f)}});
+function paste(x){
+  const t=T(),d=x.includes('\t')||t&&t.rows.length?'\t':sniff(x),g=parseCSV(x,d); if(!g.length)return;
+  if(!t||!t.cols.length||!t.rows.length){const n=fromGrid(L('table'),g);if(n)addTables([n]);return}
+  const s=R(); if(g.length===1&&g[0].length===1){const l=[];for(let r=s.r0;r<=s.r1&&r<view.length;r++)for(let c=s.c0;c<=s.c1;c++)l.push([view[r],c,conv(g[0][0],t.cols[c].type)]);setCells(l);return}
+  if(sel.kind==='col'&&g[0].every((x,i)=>t.cols[s.c0+i]?.name===x))g.shift(); if(!g.length)return;
+  const w=g.reduce((a,r)=>Math.max(a,r.length),0),nv=view.slice();
+  commit(t=>{while(t.cols.length<s.c0+w){t.cols.push(newCol(t));t.rows=t.rows.map(r=>[...r,null])}
+    g.forEach((q,i)=>{let k=nv[s.r0+i];if(k===undefined){k=t.rows.length;t.rows.push(new Array(t.cols.length).fill(null));nv.push(k)}else t.rows[k]=t.rows[k].slice();q.forEach((v,j)=>{const c=t.cols[s.c0+j];if(c.formula==null)t.rows[k][s.c0+j]=conv(v,c.type)})})
+  },{keep:true,view:nv}); sel={ar:s.r0,ac:s.c0,fr:s.r0+g.length-1,fc:s.c0+w-1,kind:'cell'}; clampSel();draw();stat();
+}
+async function toClip(x){try{await navigator.clipboard.writeText(x);toast(L('copied'))}catch{const a=document.createElement('textarea');a.value=x;($('dlg').open?$('dlg'):document.body).append(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch{}a.remove();toast(L(ok?'copied':'noCopy'))}}
+
+/* ---------- reading files ---------- */
+function sniff(x){const s=x.slice(0,2e4);let best=',',bs=-1;for(const d of[';','\t',',','|']){const g=parseCSV(s,d).slice(0,20);if(s.length<x.length)g.pop();if(!g.length)continue;const n=g[0].length,same=g.filter(r=>r.length===n).length/g.length,sc=n>1?same*10+Math.min(n,30)/30:0;if(sc>bs){bs=sc;best=d}}return best}
+function parseCSV(x,d){
+  const out=[];let row=[],i=0,n=x.length; if(x.charCodeAt(0)===0xFEFF)i=1;
+  while(i<n){let v='';
+    if(x[i]==='"'){let j=i+1;for(;;){const k=x.indexOf('"',j);if(k<0){v+=x.slice(j);i=n;break}v+=x.slice(j,k);if(x[k+1]==='"'){v+='"';j=k+2}else{i=k+1;break}}
+      while(i<n&&x[i]!==d&&x[i]!=='\n'&&x[i]!=='\r')v+=x[i++]}
+    else{const s=i;while(i<n&&x[i]!==d&&x[i]!=='\n'&&x[i]!=='\r')i++;v=x.slice(s,i)}
+    row.push(v); if(x[i]===d){i++;if(i>=n)row.push('');continue} if(x[i]==='\r')i++; if(x[i]==='\n')i++; if(row.length>1||row[0]!=='')out.push(row);row=[]}
+  if(row.length)out.push(row); return out;
+}
+const isEmpty=v=>v===null||v===undefined||v==='';
+function fromGrid(name,g){
+  g=g.filter(r=>r.some(v=>!isEmpty(v))); if(!g.length)return null; const w=g.reduce((a,r)=>Math.max(a,r.length),0); let W=w; while(W>1&&g.every(r=>isEmpty(r[W-1])))W--;
+  const noHead=g.length>1&&W>1&&g[0].slice(0,W).every(v=>!isEmpty(v)&&(toNum(v)!==undefined||toDate(v)!==undefined));
+  const nm=noHead?new Array(W).fill(''):Array.from({length:W},(_,i)=>{const v=g[0][i];return isEmpty(v)?'':raw(v)}); return makeTable(name,nm,noHead?g:g.slice(1));
+}
+function decode(buf){const b=new Uint8Array(buf);if(b[0]===0xFF&&b[1]===0xFE)return new TextDecoder('utf-16le').decode(b);if(b[0]===0xFE&&b[1]===0xFF)return new TextDecoder('utf-16be').decode(b);try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{return new TextDecoder('windows-1252').decode(b)}}
+function fromJSON(name,x){
+  let j;try{j=JSON.parse(x)}catch{throw L('eJson')}
+  if(j&&j.app==='table-editor'&&Array.isArray(j.tables))return j.tables.map(cleanTable).filter(Boolean);
+  if(j&&j.type==='FeatureCollection'&&Array.isArray(j.features))j=j.features.map(f=>f&&f.properties||{});
+  else if(j&&!Array.isArray(j)&&typeof j==='object'){const a=Object.values(j).find(v=>Array.isArray(v)&&v.length&&typeof v[0]==='object');j=a||[j]}
+  if(!Array.isArray(j)||!j.length)throw L('eEmpty'); if(Array.isArray(j[0])){const t=fromGrid(name,j.map(r=>Array.isArray(r)?r.map(flat):[flat(r)]));return t?[t]:[]}
+  const ks=new Map();j=j.map(o=>o&&typeof o==='object'?o:{value:o});for(const o of j)for(const k in o)if(!ks.has(k))ks.set(k,ks.size); if(!ks.size)throw L('eEmpty');
+  return[makeTable(name,[...ks.keys()],j.map(o=>[...ks.keys()].map(k=>Object.hasOwn(o,k)?flat(o[k]):null)))];
+}
+const flat=v=>v===undefined||v===null?null:typeof v==='object'?JSON.stringify(v):typeof v==='number'&&!Number.isFinite(v)?null:v;
+// Project files may come from anywhere, so every field is rebuilt from expected types.
+function cleanTable(o){
+  if(!o||!Array.isArray(o.cols)||!Array.isArray(o.rows))return null; const names=new Set(),ids=new Map();
+  const cols=o.cols.map((c,i)=>{let b=String(c?.name??'').replace(/[\[\]\r\n]+/g,' ').trim()||L('column')+' '+(i+1),n=b,j=2;while(names.has(n.toLowerCase()))n=b+' '+j++;names.add(n.toLowerCase());const id=uid();ids.set(String(c?.id),id);const w=Number(c?.w),d=c?.dec;
+    const k={id,name:n,type:['number','date','bool'].includes(c?.type)?c.type:'text',w:w>=44&&w<=900?w:120};if([0,1,2,3,4,5,6].includes(d))k.dec=d;if(c?.sep===true)k.sep=true;if(typeof c?.formula==='string')k.formula=c.formula;return k});
+  if(!cols.length)return null; const rows=o.rows.filter(Array.isArray).map(r=>cols.map((c,i)=>conv(flat(r[i]),c.type))),filters={};
+  for(const[k,f]of Object.entries(o.filters&&typeof o.filters==='object'?o.filters:{})){if(!ids.has(k)||!f||typeof f!=='object')continue;const g={},ty=cols.find(c=>c.id===ids.get(k)).type;for(const m of['min','max'])if(ty==='number'?typeof f[m]==='number':typeof f[m]==='string')g[m]=f[m];if(typeof f.text==='string')g.text=f.text;if(['only','hide'].includes(f.blank))g.blank=f.blank;if(Array.isArray(f.vals))g.vals=f.vals.map(flat);if(Object.keys(g).length)filters[ids.get(k)]=g}
+  const t={id:uid(),name:String(o.name||L('table')).slice(0,60),cols,rows,sort:(Array.isArray(o.sort)?o.sort:[]).filter(s=>ids.has(s?.id)).map(s=>({id:ids.get(s.id),d:s.d<0?-1:1})),filters,q:''}; recalc(t); return t;
+}
+async function pump(b,s){return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(s)).arrayBuffer())}
+async function unzip(buf){
+  const d=new DataView(buf),u=new Uint8Array(buf);let e=u.length-22;while(e>=0&&d.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw L('eZip');
+  const files={};let p=d.getUint32(e+16,true);for(let n=d.getUint16(e+10,true);n--;){if(d.getUint32(p,true)!==0x02014b50)break;const m=d.getUint16(p+10,true),cs=d.getUint32(p+20,true),nl=d.getUint16(p+28,true),o=d.getUint32(p+42,true),nm=new TextDecoder().decode(u.subarray(p+46,p+46+nl));files[nm]={m,cs,o};p+=46+nl+d.getUint16(p+30,true)+d.getUint16(p+32,true)}
+  return async n=>{const f=files[n];if(!f)return null;const s=f.o+30+d.getUint16(f.o+26,true)+d.getUint16(f.o+28,true),b=u.subarray(s,s+f.cs);const x=new TextDecoder().decode(f.m?await pump(b,new DecompressionStream('deflate-raw')):b);return new DOMParser().parseFromString(x,'application/xml')};
+}
+const els=(n,t)=>n?[...n.getElementsByTagNameNS('*',t)]:[];
+async function fromXLSX(buf,name){
+  let get;try{get=await unzip(buf)}catch{throw L('eZip')} const wb=await get('xl/workbook.xml'); if(!wb)throw L('eZip');
+  const rel={};els(await get('xl/_rels/workbook.xml.rels'),'Relationship').forEach(r=>rel[r.getAttribute('Id')]=r.getAttribute('Target'));
+  const txt=n=>els(n,'t').filter(x=>x.parentNode.localName!=='rPh').map(x=>x.textContent).join('').replace(/_x([0-9A-F]{4})_/gi,(_,c)=>String.fromCharCode(parseInt(c,16)));
+  const ss=els(await get('xl/sharedStrings.xml'),'si').map(txt),sty=await get('xl/styles.xml'),fm={};els(sty,'numFmt').forEach(f=>fm[f.getAttribute('numFmtId')]=f.getAttribute('formatCode')||'');
+  const isD=els(els(sty,'cellXfs')[0],'xf').map(x=>{const i=+x.getAttribute('numFmtId');return fm[i]!==undefined?/[dmyhs]/i.test(fm[i].replace(/"[^"]*"|\[[^\]]*\]|\\./g,'')):i>=14&&i<=22||i>=45&&i<=47});
+  const off=/^(1|true)$/.test(els(wb,'workbookPr')[0]?.getAttribute('date1904'))?1462:0,out=[];
+  for(const s of els(wb,'sheet')){
+    const id=[...s.attributes].find(a=>a.localName==='id'&&a.namespaceURI)?.value; if(!rel[id])continue; const doc=await get(rel[id][0]==='/'?rel[id].slice(1):'xl/'+rel[id]); if(!doc)continue; const g=[];
+    for(const r of els(doc,'row')){const row=[];let at=0;for(const c of r.children){if(c.localName!=='c')continue;const ref=/^[A-Z]+/.exec(c.getAttribute('r')||'')?.[0];if(ref){at=0;for(const q of ref)at=at*26+q.charCodeAt(0)-64;at--}
+        const t=c.getAttribute('t'),ve=[...c.children].find(q=>q.localName==='v'),v=ve?ve.textContent:null;let x=null;
+        if(t==='inlineStr')x=txt(c);else if(v===null)x=null;else if(t==='s')x=ss[+v]??null;else if(t==='b')x=v==='1';else if(t==='str')x=v;else if(t==='e')x=null;else if(t==='d')x=toDate(v)??v;
+        else{x=Number(v);if(isD[+c.getAttribute('s')]&&x>=1){const D=new Date(Math.round((x+off-25569)*86400)*1e3);x=D.toISOString().slice(0,x%1?19:10).replace(/:00$/,'')}}
+        row[at++]=x}
+      if(row.length)g.push(Array.from(row,v=>v===undefined?null:v))}
+    const t=fromGrid(s.getAttribute('name'),g); if(t)out.push(t);
+  }
+  return out;
+}
+async function openFiles(fs){
+  const ts=[];let err='';
+  for(const f of fs){const nm=f.name.replace(/\.[^.]+$/,'');
+    try{const b=await f.arrayBuffer(),u=new Uint8Array(b,0,Math.min(4,b.byteLength));let r;
+      if(u[0]===0xD0&&u[1]===0xCF)throw L('eOld'); if(u[0]===0x50&&u[1]===0x4B)r=await fromXLSX(b,nm);
+      else{let x=decode(b);if(/\.(geo)?json$/i.test(f.name)||/^\s*[\[{]/.test(x)&&!/\.(csv|tsv|txt|tab)$/i.test(f.name))r=fromJSON(nm,x.replace(/^\uFEFF/,''));
+        else{let d;const m=/^\uFEFF?sep=(.)\r?\n/i.exec(x);if(m){d=m[1];x=x.slice(m[0].length)}const t=fromGrid(nm,parseCSV(x,d||(/\.(tsv|tab)$/i.test(f.name)?'\t':sniff(x))));r=t?[t]:[]}}
+      if(!r.length)throw L('eEmpty'); ts.push(...r);
+    }catch(e){err=L('badFile',f.name,typeof e==='string'?e:L('eZip'));if(typeof e!=='string')console.error(e)}}
+  if(ts.length)addTables(ts); if(err)toast(err);else if(ts.length)toast(L('opened',fs.length===1?fs[0].name:fs.length));
+}
+
+/* ---------- writing files ---------- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let i=0;i<256;i++){let c=i;for(let k=8;k--;)c=c&1?0xEDB88320^c>>>1:c>>>1;t[i]=c}return b=>{let c=-1;for(let i=0;i<b.length;i++)c=t[(c^b[i])&255]^c>>>8;return(c^-1)>>>0}})();
+async function zip(files){
+  const parts=[],cen=[];let off=0;const now=new Date(),dt=(now.getFullYear()-1980)<<9|(now.getMonth()+1)<<5|now.getDate();
+  for(const[n,x]of files){const nb=new TextEncoder().encode(n),b=new TextEncoder().encode(x);let z=b,m=0;try{z=await pump(b,new CompressionStream('deflate-raw'));m=8}catch{}
+    const hd=(sig,len)=>{const h=new Uint8Array(len),d=new DataView(h.buffer);d.setUint32(0,sig,true);const o=len===46?6:4;if(o===6)d.setUint16(4,20,true);d.setUint16(o,20,true);d.setUint16(o+2,0x800,true);d.setUint16(o+4,m,true);d.setUint16(o+8,dt,true);d.setUint32(o+10,CRC(b),true);d.setUint32(o+14,z.length,true);d.setUint32(o+18,b.length,true);d.setUint16(o+22,nb.length,true);if(o===6)d.setUint32(42,off,true);return h};
+    parts.push(hd(0x04034b50,30),nb,z);cen.push(hd(0x02014b50,46),nb);off+=30+nb.length+z.length}
+  const cs=cen.reduce((a,b)=>a+b.length,0),e=new Uint8Array(22),d=new DataView(e.buffer);d.setUint32(0,0x06054b50,true);d.setUint16(8,files.length,true);d.setUint16(10,files.length,true);d.setUint32(12,cs,true);d.setUint32(16,off,true);return new Blob([...parts,...cen,e],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+const cn=i=>{let s='';for(i++;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s};
+async function toXLSX(ts){
+  const x=s=>h(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,''),H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',N='http://schemas.openxmlformats.org/spreadsheetml/2006/main',O='http://schemas.openxmlformats.org/officeDocument/2006/relationships',K='http://schemas.openxmlformats.org/package/2006/',used=new Set();
+  const nm=ts.map(({t})=>{let b=t.name.replace(/[\[\]:*?\/\\]/g,' ').replace(/^'+|'+$/g,'').trim().slice(0,31)||'Table',n=b,i=2;while(used.has(n.toLowerCase()))n=b.slice(0,27)+' '+i++;used.add(n.toLowerCase());return n});
+  const fmts=['yyyy-mm-dd','yyyy-mm-dd hh:mm:ss'],xf=[0,164,165],fx=new Map(),sid=c=>{if(c.dec==null&&!c.sep)return 0;const f=(c.sep?'#,##0':'0')+(c.dec?'.'+'0'.repeat(c.dec):c.dec==null?'.######':'');if(!fx.has(f)){fmts.push(f);xf.push(163+fmts.length);fx.set(f,xf.length)}return fx.get(f)};
+  const sh=ts.map(({t,rows})=>{const last=cn(t.cols.length-1),st=t.cols.map(sid),o=[`${H}<worksheet xmlns="${N}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${t.cols.map((c,i)=>`<col min="${i+1}" max="${i+1}" width="${(c.w/7.5).toFixed(1)}" customWidth="1"/>`).join('')}</cols><sheetData><row r="1">${t.cols.map((c,i)=>`<c r="${cn(i)}1" s="1" t="inlineStr"><is><t xml:space="preserve">${x(c.name)}</t></is></c>`).join('')}</row>`];
+    rows.forEach((r,j)=>{let s=`<row r="${j+2}">`;r.forEach((v,i)=>{if(v===null)return;const a=`<c r="${cn(i)}${j+2}"`;
+      if(typeof v==='number')s+=`${a}${st[i]?` s="${st[i]}"`:''}><v>${v}</v></c>`;else if(typeof v==='boolean')s+=`${a} t="b"><v>${+v}</v></c>`;
+      else if(t.cols[i].type==='date'&&RE_ISO.test(v)&&v>='1900-03-01')s+=`${a} s="${v.length>10?3:2}"><v>${+(dayNo(v)+25569).toFixed(8)}</v></c>`;
+      else s+=`${a} t="inlineStr"><is><t xml:space="preserve">${x(v.slice(0,32767))}</t></is></c>`});o.push(s+'</row>')});
+    o.push(`</sheetData><autoFilter ref="A1:${last}${rows.length+1}"/></worksheet>`);return o.join('')});
+  const sty=`${H}<styleSheet xmlns="${N}"><numFmts count="${fmts.length}">${fmts.map((f,i)=>`<numFmt numFmtId="${164+i}" formatCode="${x(f)}"/>`).join('')}</numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${xf.length+1}"><xf xfId="0"/><xf fontId="1" applyFont="1" xfId="0"/>${xf.slice(1).map(i=>`<xf numFmtId="${i}" applyNumberFormat="1" xfId="0"/>`).join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  return zip([['[Content_Types].xml',`${H}<Types xmlns="${K}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sh.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels',`${H}<Relationships xmlns="${K}relationships"><Relationship Id="rId1" Type="${O}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml',`${H}<workbook xmlns="${N}" xmlns:r="${O}"><sheets>${nm.map((n,i)=>`<sheet name="${x(n)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels',`${H}<Relationships xmlns="${K}relationships">${nm.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${O}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${nm.length+1}" Type="${O}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml',sty],...sh.map((s,i)=>[`xl/worksheets/sheet${i+1}.xml`,s])]);
+}
+const toCSV=(t,rows,d)=>[t.cols.map(c=>c.name),...rows.map(r=>r.map(raw))].map(r=>r.length===1&&r[0]===''?'""':r.map(v=>qt(v,d)).join(d)).join('\r\n')+'\r\n';
+const toMD=(t,rows)=>{const e=s=>s.replace(/\\/g,'\\\\').replace(/\|/g,'\\|').replace(/\r?\n/g,'<br>');return[t.cols.map(c=>e(c.name)),t.cols.map(c=>c.type==='number'?'---:':'---'),...rows.map(r=>r.map((v,i)=>e(show(v,t.cols[i]))))].map(r=>'| '+r.join(' | ')+' |').join('\n')};
+function toR(t,rows){const s=v=>'"'+v.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\r/g,'\\r').replace(/\n/g,'\\n')+'"';
+  return'tibble::tibble(\n'+t.cols.map((c,i)=>{const bad=rows.some(r=>isBad(r[i],c.type)),ty=bad?'text':c.type,tm=ty==='date'&&rows.some(r=>r[i]&&r[i].length>10),v=rows.map(r=>r[i]===null?(ty==='text'?'NA_character_':'NA'):ty==='number'?String(r[i]):ty==='bool'?(r[i]?'TRUE':'FALSE'):s(tm?(r[i].replace('T',' ')+(r[i].length<11?' 00:00:00':r[i].length<17?':00':'')):String(r[i])));
+    const b='c('+v.join(', ')+')';return`  \`${c.name.replace(/\\/g,'\\\\').replace(/`/g,'\\`')}\` = ${ty==='date'?(tm?`as.POSIXct(${b}, tz = "UTC")`:`as.Date(${b})`):b}`}).join(',\n')+'\n)'}
+let hosted=null; if(window.claude?.use)claude.use('downloads').then(d=>hosted=d).catch(()=>{});
+async function saveFile(blob,name){
+  try{ if(hosted){await hosted.save({filename:name,data:blob});toast(L('saved',name));return}
+    const f=new File([blob],name,{type:blob.type}); if(coarse.matches&&/Mac|iPhone|iPad/.test(navigator.platform)&&navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}
+    const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);toast(L('saved',name));
+  }catch(e){if(e?.name!=='AbortError')toast(L('noSave'))}
+}
+
+/* ---------- column statistics and panel ---------- */
+function stats(t,k){
+  const c=t.cols[k],a=[],m=new Map();let miss=0,bad=0;for(const i of view){const v=t.rows[i][k];if(v===null){miss++;continue}if(isBad(v,c.type))bad++;else if(c.type==='number')a.push(v);m.set(v,(m.get(v)||0)+1)}
+  const o={miss,bad,dist:m.size,map:m,n:view.length-miss}; if(a.length){a.sort((x,y)=>x-y);const n=a.length,s=a.reduce((x,y)=>x+y,0),q=p=>{const i=(n-1)*p,f=Math.floor(i);return a[f]+((a[f+1]??a[f])-a[f])*(i-f)},mu=s/n;Object.assign(o,{a,sum:s,mean:mu,min:a[0],max:a[n-1],med:q(.5),sd:n>1?Math.sqrt(a.reduce((x,y)=>x+(y-mu)**2,0)/(n-1)):null})}
+  return o;
+}
+const nice=v=>v===null||v===undefined?'–':show(+v.toPrecision(6),{sep:Math.abs(v)>=1e4});
+const panelOn=()=>!$('panel').hidden; function setPanel(on){$('panel').hidden=!on;if(innerWidth>820)store.set('panel',on?1:0);buttons();if(on)renderPanel();redraw()}
+let pt=0,pcol; const panelSoon=()=>{clearTimeout(pt);pt=setTimeout(renderPanel,60)};
+const btn=(a,i,l,x='')=>`<button class="btn" data-a="${a}" ${x}>${i?ic(i):''}${h(l)}</button>`, opt=(v,l,s)=>`<option value="${h(v)}"${s?' selected':''}>${h(l)}</option>`;
+function renderPanel(){
+  clearTimeout(pt); const draft=document.activeElement?.id==='cform'?[pcol,$('cform').value]:null; pcol=T()?.cols[sel.ac]?.id;
+  const p=$('panel'),t=T(); if(p.hidden)return; if(!t){p.innerHTML=`<p class="help">${L('startP')}</p>`;return}
+  const act=document.activeElement?.id,top=p.scrollTop,c=t.cols[sel.ac];let o='';
+  if(c){const s=stats(t,sel.ac),f=t.filters[c.id]||{},so=t.sort.find(x=>x.id===c.id);
+    o+=`<div class="ph"><h2>${L('column')}</h2><button class="btn" data-a="panel" aria-label="${L('close')}">${ic('x')}</button></div><label class="f"><span>${L('name')}</span><input id="cname" value="${h(c.name)}"></label>`;
+    if(c.formula!=null){const none=s.miss;o+=`<h3>${L('formula')}</h3><textarea id="cform" rows="3" spellcheck="false" autocapitalize="off" aria-label="${L('formula')}">${h(c.formula)}</textarea><p class="help${c.err&&c.formula?' bad':''}" id="ferr">${!c.formula?'':c.err?h(c.err):none?L('noRes',fi(none)):''}</p><div class="acts">${btn('applyF','',L('applyF'))}${btn('toValues','',L('toValues'))}</div><p class="help">${L('fHelp')}</p>`}
+    else o+=`<label class="f"><span>${L('type')}</span><select id="ctype">${['number','text','date','bool'].map(x=>opt(x,L(x),x===c.type)).join('')}</select></label>`;
+    if(c.type==='number')o+=`<label class="f"><span>${L('decimals')}</span><select id="cdec">${['',0,1,2,3,4].map(x=>opt(x,x===''?L('asIs'):x,(c.dec??'')===x)).join('')}</select></label><label class="f"><span>${L('thousands')}</span><input type="checkbox" id="csep"${c.sep?' checked':''}></label>`;
+    const li=(a,b,k='')=>`<dt class="${k}">${L(a)}</dt><dd class="${k}">${b}</dd>`;
+    o+=`<h3>${L('stats')}</h3><dl class="st">${li('values',fi(s.n))}${li('missing',fi(s.miss))}${s.bad?li('bad',fi(s.bad),'bad'):''}${li('distinct',fi(s.dist))}`;
+    if(s.a)o+=li('sum',nice(s.sum))+li('mean',nice(s.mean))+li('median',nice(s.med))+li('sd',nice(s.sd));
+    o+='</dl>'; if(s.a&&s.max>s.min){const B=14,b=new Array(B).fill(0),w=(s.max-s.min)/B;for(const v of s.a)b[Math.min(B-1,Math.floor((v-s.min)/w))]++;const mx=b.reduce((x,y)=>Math.max(x,y),0);
+      o+=`<div class="hist" role="img" aria-label="${L('min')} ${nice(s.min)}, ${L('max')} ${nice(s.max)}">${b.map((v,i)=>`<i style="height:${v?Math.max(3,v/mx*100):0}%" title="${nice(s.min+i*w)} – ${nice(s.min+(i+1)*w)}: ${fi(v)}"></i>`).join('')}</div><div class="ax"><span>${nice(s.min)}</span><span>${nice(s.max)}</span></div>`}
+    else if(s.a)o+=`<div class="ax"><span>${L('min')} = ${L('max')}</span><span>${nice(s.min)}</span></div>`;
+    o+=`<h3>${L('sort')}</h3><div class="acts">${btn('asc','up',L('asc'),`aria-pressed="${so?.d===1}"`)}${btn('desc','down',L('desc'),`aria-pressed="${so?.d===-1}"`)}${t.sort.length?btn('noSort','',L('noSort')):''}</div><h3>${L('filter')}</h3>`;
+    if(c.type==='number'||c.type==='date'){const ty=c.type==='date'?'type="date"':'inputmode="decimal"';o+=`<div class="two"><label>${L('from')}<input id="fmin" ${ty} value="${h(f.min??'')}"></label><label>${L('to')}<input id="fmax" ${ty} value="${h(f.max??'')}"></label></div>`}
+    else o+=`<label class="f"><span>${L('contains')}</span><input id="ftext" value="${h(f.text||'')}"></label>`;
+    if(c.type!=='number'||s.dist<=20||f.vals){const m=new Map();{const f2={...t.filters};delete f2[c.id];const keep=view,own=t.filters;t.filters=f2;calcView();for(const i of view){const v=t.rows[i][sel.ac];m.set(v,(m.get(v)||0)+1)}t.filters=own;view=keep}
+      if(m.size<=20||c.type==='text'||f.vals){const all=[...m].sort((a,b)=>(a[0]===null)-(b[0]===null)||b[1]-a[1]),mx=all.reduce((x,y)=>Math.max(x,y[1]),1);vlist=all.slice(0,100).map(x=>x[0]);
+        o+=`<div class="vals">${all.slice(0,100).map(([v,n],i)=>`<label class="val"><u style="width:${n/mx*100}%"></u><input type="checkbox" data-v="${i}"${f.vals?.includes(v)?' checked':''}><span>${v===null?L('empty'):h(show(v,c))}</span><em>${fi(n)}</em></label>`).join('')}</div>${all.length>100?`<p class="help">${L('moreV',fi(all.length-100))}</p>`:''}`}}
+    o+=`<label class="f"><span>${L('blank')}</span><select id="fblank">${opt('',L('bAll'),!f.blank)}${opt('hide',L('bHide'),f.blank==='hide')}${opt('only',L('bOnly'),f.blank==='only')}</select></label>${t.filters[c.id]?`<div class="acts">${btn('resetF','x',L('resetF'))}</div>`:''}`;
+    if(c.formula==null)o+=`<h3>${L('replaceT')}</h3><div class="two"><label>${L('find')}<input id="rfind"></label><label>${L('repl')}<input id="rrepl"></label></div><div class="acts" style="margin-top:8px">${btn('doRepl','',L('doRepl'))}</div>`;
+    o+=`<h3>${L('arrange')}</h3><div class="acts">${btn('left','',L('left'),sel.ac?'':'disabled')}${btn('right','',L('right'),sel.ac<t.cols.length-1?'':'disabled')}${btn('delCol','del',L('delCol'))}</div>`}
+  o+=`<h2 class="t">${L('table')}</h2><label class="f"><span>${L('name')}</span><input id="tname" value="${h(t.name)}"></label><div class="acts">${btn('hdrDown','',L('hdrDown'))}${btn('hdrUp','',L('hdrUp'))}${btn('dups','',L('dups'))}${btn('dupTab','',L('dupTab'))}${btn('delTab','del',L('delTab'))}</div><p class="help" style="margin-top:14px">${L('help')}</p>`;
+  p.innerHTML=o; p.scrollTop=top; if(draft&&draft[0]===pcol&&$('cform'))$('cform').value=draft[1]; if(act&&p.querySelector('#'+CSS.escape(act)))$(act).focus({preventScroll:true});
+}
+let vlist=[];
+function setFilter(fn){const c=T().cols[sel.ac];commit(t=>{const f={...t.filters[c.id]};fn(f);for(const k in f)if(f[k]===undefined||f[k]===null||f[k]===''||Array.isArray(f[k])&&!f[k].length)delete f[k];if(Object.keys(f).length)t.filters[c.id]=f;else delete t.filters[c.id]},{look:true})}
+const setCol=(fn,o)=>{const k=sel.ac;commit(t=>{t.cols[k]={...t.cols[k]};return fn(t.cols[k],t,k)},o)};
+$('panel').addEventListener('change',e=>{
+  const i=e.target,v=i.value,t=T(); if(!t)return; setTimeout(()=>{
+  if(i.dataset.v!==undefined){const x=vlist[+i.dataset.v];setFilter(f=>{f.vals=i.checked?[...f.vals||[],x]:(f.vals||[]).filter(y=>y!==x)})}
+  else if(i.id==='cname'){const n=v.replace(/[\[\]]+/g,' ').trim(),old=t.cols[sel.ac].name;if(!n||t.cols.some((c,k)=>k!==sel.ac&&c.name.toLowerCase()===n.toLowerCase())){renderPanel();return}
+    commit(t=>{t.cols=t.cols.map((c,k)=>({...c,name:k===sel.ac?n:c.name,...(c.formula!=null?{formula:c.formula.replace(/"(?:[^"]|"")*"|\[([^\]]*)\]/g,(m,a)=>a!==undefined&&a.trim().toLowerCase()===old.toLowerCase()?'['+n+']':m)}:{})}))})}
+  else if(i.id==='ctype')setCol((c,t,k)=>{const us=v==='number'&&inferCol(t.rows.map(r=>r[k])).us;c.type=v;delete t.filters[c.id];if(v!=='number'){delete c.dec;delete c.sep}t.rows=t.rows.map(r=>{const x=r.slice();x[k]=conv(us&&typeof x[k]==='string'?x[k].replace(/,/g,''):x[k],v);return x})});
+  else if(i.id==='cdec')setCol(c=>{if(v==='')delete c.dec;else c.dec=+v},{look:true,keep:true}); else if(i.id==='csep')setCol(c=>{c.sep=i.checked},{look:true,keep:true});
+  else if(i.id==='fmin'||i.id==='fmax'){const n=t.cols[sel.ac].type==='number'?(v.trim()?toNum(v):null):v||null;if(n===undefined){renderPanel();return}setFilter(f=>{f[i.id.slice(1)]=n})}
+  else if(i.id==='ftext')setFilter(f=>{f.text=v}); else if(i.id==='fblank')setFilter(f=>{f.blank=v});
+  else if(i.id==='tname'&&v.trim())commit(t=>{t.name=v.trim().slice(0,60)},{look:true,keep:true});
+  },0);
+});
+$('panel').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='cform'&&(e.ctrlKey||e.metaKey)){e.preventDefault();A.applyF()}else if(e.key==='Enter'&&e.target.matches('input'))e.target.blur()});
+
+/* ---------- actions ---------- */
+function newCol(t,name=L('column')){const has=n=>t.cols.some(c=>c.name.toLowerCase()===n.toLowerCase());let i=t.cols.length+1,n=name;if(name===L('column'))n=name+' '+i;while(has(n))n=name+' '+ ++i;return{id:uid(),name:n,type:'text',w:120}}
+function insCol(extra){const at=T().cols.length?R().c1+1:0;commit(t=>{t.cols.splice(at,0,{...newCol(t,extra?L('formula'):undefined),...extra});t.rows=t.rows.map(r=>{const x=r.slice();x.splice(at,0,null);return x})},{keep:true});select(0,at,false,'col');reveal(0,at);setPanel(true);renderPanel();setTimeout(()=>{const f=$(extra?'cform':'cname');f?.focus();if(!extra)f?.select()},0)}
+function dropCols(s){const n=s.c1-s.c0+1;commit(t=>{const gone=t.cols.splice(s.c0,n);for(const c of gone)delete t.filters[c.id];t.sort=t.sort.filter(x=>!gone.some(c=>c.id===x.id));t.rows=t.rows.map(r=>{const x=r.slice();x.splice(s.c0,n);return x})});select(0,Math.max(0,s.c0-1),false,'col');renderPanel();toast(L('deletedC',n),true)}
+const sortBy=d=>{const id=T().cols[sel.ac].id,cur=T().sort[0];commit(t=>{t.sort=cur?.id===id&&cur.d===d?[]:[{id,d}]},{look:true})};
+const moveCol=d=>{const k=sel.ac,to=k+d;commit(t=>{const s=a=>{const x=a.splice(k,1)[0];a.splice(to,0,x);return a};s(t.cols);t.rows=t.rows.map(r=>s(r.slice()))},{keep:true});select(0,to,false,'col');reveal(0,to);renderPanel()};
+const A={
+  new(){const t=makeTable(L('table')+' '+(S.tables.length+1),['','',''],Array.from({length:10},()=>[]));addTables([t]);grid.focus()}, open(){$('file').click()}, undo,redo,
+  addRow(){let at;const nv=view.slice();commit(t=>{at=t.rows.length;t.rows.push(new Array(t.cols.length).fill(null));nv.push(at)},{keep:true,view:nv});select(view.length-1,0);reveal();grid.focus({preventScroll:true})},
+  addCol(){insCol()}, addF(){insCol({formula:'',type:'number'})},
+  del(){const s=R(),t=T();if(sel.kind==='col'){dropCols(s);return}if(!view.length)return;const g=new Set(view.slice(s.r0,s.r1+1));commit(t=>{t.rows=t.rows.filter((_,i)=>!g.has(i))});toast(L('deleted',fi(g.size)),true)},
+  delCol(){dropCols({c0:sel.ac,c1:sel.ac})}, left(){moveCol(-1)}, right(){moveCol(1)}, asc(){sortBy(1)}, desc(){sortBy(-1)}, noSort(){commit(t=>{t.sort=[]},{look:true})},
+  resetF(){setFilter(f=>{for(const k in f)delete f[k]})}, clearF(){commit(t=>{t.filters={};t.q=''},{look:true});$('q').value=''},
+  applyF(){const v=$('cform').value.trim();setCol(c=>{c.formula=v})}, toValues(){setCol(c=>{delete c.formula;delete c.err},{keep:true})},
+  doRepl(){const a=$('rfind').value,b=$('rrepl').value,t=T(),k=sel.ac,c=t.cols[k],l=[];if(!a)return;for(const i of view){const v=t.rows[i][k];if(v===null)continue;const s=typeof v==='number'?String(v):show(v,c);if(s.includes(a))l.push([i,k,conv(s.split(a).join(b),c.type)])}toast(L('replaced',fi(setCells(l))),l.length>0)},
+  hdrDown(){if(!T().rows.length)return;commit(t=>{const f=t.rows[0],n=makeTable(t.name,t.cols.map((c,i)=>f[i]===null?c.name:raw(f[i])),t.rows.slice(1),t.cols.map(c=>c.formula!=null?c.type:null));t.cols=n.cols.map((c,i)=>t.cols[i].formula!=null?{...c,formula:t.cols[i].formula}:c);t.rows=n.rows;t.sort=[];t.filters={}})},
+  hdrUp(){commit(t=>{const f=t.cols.map(c=>c.formula!=null?null:c.name);t.rows=[f,...t.rows.map(r=>r.map((v,i)=>t.cols[i].formula!=null?v:conv(v,'text')))];t.cols=t.cols.map((c,i)=>c.formula!=null?c:{...c,name:L('column')+' '+(i+1),type:'text'});t.sort=[];t.filters={}})},
+  dups(){const t=T(),seen=new Set(),rows=t.rows.filter(r=>{const k=JSON.stringify(r);return!seen.has(k)&&seen.add(k)}),n=t.rows.length-rows.length;if(n)commit(t=>{t.rows=rows});toast(L('dupN',fi(n)),n>0)},
+  dupTab(){const t=T();addTables([{...t,id:uid(),name:t.name+' 2'}])}, delTab(){push();const ts=S.tables.filter(t=>t.id!==S.active);S={tables:ts,active:ts.at(-1)?.id||null};resetSel();calcView();changed();toast(L('deletedT'),true)},
+  copy(){toClip(selText())}, async paste(){try{paste(await navigator.clipboard.readText())}catch{toast(L('noPaste'))}},
+  theme(){const m=['auto','light','dark'];mode=m[(m.indexOf(mode)+1)%3];store.set('theme',mode);applyTheme();bar();toast(L('theme',L(mode)))}, lang(){lang=lang==='de'?'en':'de';store.set('lang',lang);bar();renderAll()}, panel(){setPanel(!panelOn())},
+  example(){addTables([example()])}, close(){$('dlg').close()},
+  save(){const t=T();if(!t)return;const o=(k,s)=>`<button class="btn" data-x="${k}"><span>${L(k)}${s?`<small>${L(k+'s')}</small>`:''}</span></button>`,part=view.length<t.rows.length||t.sort.length;
+    dlg(`<h2>${L('exp')}</h2>${part?`<label class="chk"><input type="checkbox" id="xvis" checked>${L('vis')}</label>`:''}<h3>${L('thisT')}</h3><div class="opts">${o('csv1',1)}${o('csv2',1)}${o('json',1)}</div><h3>${L('allT')}</h3><div class="opts">${o('xlsx',1)}${o('proj',1)}</div><h3>${L('clip')}</h3><div class="opts">${o('tsv')}${o('md')}${o('rcode')}</div><div class="end">${btn('close','',L('close'))}</div>`)},
+  group(){const t=T();if(!t)return;const n=t.cols.findIndex(c=>c.type==='number'&&c.formula==null&&!/jahr|year/i.test(c.name));const k=t.cols[sel.ac],g0=k&&k.type!=='number'?sel.ac:t.cols.findIndex(c=>c.type!=='number');
+    dlg(`<h2>${L('group')}</h2><h3>${L('gBy')}</h3><div class="box">${t.cols.map((c,i)=>`<label class="chk"><input type="checkbox" data-g="${i}"${i===g0?' checked':''}>${h(c.name)}</label>`).join('')}</div><h3>${L('gCalc')}</h3><div id="msl"></div><div class="acts">${btn('gAdd','plus',L('gAdd'))}</div><p class="help bad" id="gerr"></p><div class="end">${btn('close','',L('cancel'))}<button class="btn main" data-a="gGo">${L('gGo')}</button></div>`);if(n>=0){A.gAdd();$('msl').querySelector('select').value=n}},
+  gAdd(){const d=document.createElement('div');d.className='ms';d.innerHTML=`<select aria-label="${L('column')}">${T().cols.map((c,i)=>opt(i,c.name)).join('')}</select><select aria-label="${L('gCalc')}">${['sum','mean','median','min','max','sd','count','distinct'].map(k=>opt(k,L(k))).join('')}</select><button class="btn" data-a="gDel" aria-label="×">${ic('x')}</button>`;$('msl').append(d)}, gDel(b){b.closest('.ms').remove()},
+  gGo(){const by=[...$('dlg').querySelectorAll('[data-g]:checked')].map(i=>+i.dataset.g);if(!by.length){$('gerr').textContent=L('gNone');return}
+    const ms=[...$('msl').children].map(d=>[...d.querySelectorAll('select')].map(s=>s.value)).map(([c,f])=>[+c,f]),r=summarise(T(),by,ms);$('dlg').close();addTables([r])}
+};
+function summarise(t,by,ms){
+  const g=new Map();for(const i of view){const r=t.rows[i],k=JSON.stringify(by.map(b=>r[b]));let x=g.get(k);if(!x)g.set(k,x=[]);x.push(r)}
+  const F={count:a=>a.length,distinct:a=>new Set(a).size,sum:a=>a.length?a.reduce((x,y)=>x+y,0):null,mean:a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null,min:a=>a.length?a.reduce((x,y)=>x<y?x:y):null,max:a=>a.length?a.reduce((x,y)=>x>y?x:y):null,
+    median:a=>{if(!a.length)return null;a=a.slice().sort((x,y)=>x-y);const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2},sd:a=>{if(a.length<2)return null;const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/(a.length-1))}};
+  const rows=[...g.values()].map(rs=>[...by.map(b=>rs[0][b]),rs.length,...ms.map(([c,f])=>{const cnt=f==='count'||f==='distinct',mm=(f==='min'||f==='max')&&t.cols[c].type==='date';const a=[];for(const r of rs){const v=r[c];if(v!==null&&(cnt||mm&&RE_ISO.test(v)||typeof v==='number'))a.push(v)}return F[f](a)})]);
+  rows.sort((a,b)=>{for(let i=0;i<by.length;i++){const x=a[i],y=b[i];if(x===y)continue;if(x===null)return 1;if(y===null)return-1;const s=typeof x==='number'&&typeof y==='number'?x-y:coll.compare(x,y);if(s)return s}return 0});
+  const o=makeTable(L('gT',t.name,by.map(b=>t.cols[b].name).join(', ')),[...by.map(b=>t.cols[b].name),L('n'),...ms.map(([c,f])=>t.cols[c].name+' ('+L(f)+')')],rows,[...by.map(b=>t.cols[b].type),'number',...ms.map(([c,f])=>(f==='min'||f==='max')&&t.cols[c].type==='date'?'date':'number')]);
+  ms.forEach(([c,f],i)=>{const k=o.cols[by.length+1+i],a=t.cols[c];if(k.type==='number'&&f!=='count'&&f!=='distinct'){if(a.sep)k.sep=true;if(a.dec!=null)k.dec=a.dec;else if(f==='mean'||f==='sd')k.dec=2}k.w=autoW(o,by.length+1+i)}); return o;
+}
+$('dlg').addEventListener('click',e=>{
+  if(e.target===$('dlg')){const b=$('dlg').getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('dlg').close();return} const x=e.target.closest('[data-x]')?.dataset.x; if(!x)return;
+  const t=T(),vis=$('xvis')?$('xvis').checked:false,rows=vis?view.map(i=>t.rows[i]):t.rows,nm=t.name.replace(/[^\p{L}\p{N} ._-]+/gu,' ').replace(/ +/g,' ').trim()||'table',F=(s,ty)=>new Blob([s],{type:ty});
+  if(x==='tsv')toClip([t.cols.map(c=>qt(c.name,'\t')),...rows.map(r=>r.map(v=>qt(raw(v),'\t')))].map(r=>r.join('\t')).join('\n'));else if(x==='md')toClip(toMD(t,rows));else if(x==='rcode')toClip(toR(t,rows));
+  else if(x==='csv1')saveFile(F('\uFEFF'+toCSV(t,rows,';'),'text/csv'),nm+'.csv');else if(x==='csv2')saveFile(F(toCSV(t,rows,','),'text/csv'),nm+'.csv');
+  else if(x==='json')saveFile(F(JSON.stringify(rows.map(r=>Object.fromEntries(t.cols.map((c,i)=>[c.name,r[i]]))),null,1),'application/json'),nm+'.json');
+  else if(x==='proj')saveFile(F(JSON.stringify({app:'table-editor',version:1,tables:S.tables}),'application/json'),nm+'.tables.json');
+  else if(x==='xlsx')toXLSX(S.tables.map(u=>({t:u,rows:u.id===t.id?rows:u.rows}))).then(b=>saveFile(b,nm+'.xlsx'));
+  $('dlg').close();
+});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled){if(b.dataset.a!=='addRow'||!ed)closeEd(true);A[b.dataset.a]?.(b)}const s=e.target.closest('.tab[data-t]');if(s&&s.dataset.t!==S.active){closeEd(true);S={...S,active:s.dataset.t};resetSel();calcView();changed();grid.scrollTo(0,0)}});
+function dlg(x){const d=$('dlg');d.innerHTML=x;if(!d.open)d.showModal()}
+let tt=0;function toast(m,un){const t=$('toast');t.innerHTML=`<span>${h(m)}</span>${un?`<button data-a="undo">${L('undo')}</button>`:''}`;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,un?6000:3500)}
+$('toast').addEventListener('click',()=>$('toast').hidden=true);
+
+/* ---------- toolbar, footer, start ---------- */
+function bar(){
+  document.documentElement.lang=lang; const b=(a,i,k=a,x='')=>`<button class="btn" id="b-${a}" data-a="${a}" title="${h(L(k))}" aria-label="${h(L(k))}" ${x}>${ic(i)}</button>`,q=$('q')?.value||T()?.q||'';
+  $('bar').innerHTML=`<svg class="brand" viewBox="0 0 512 512" aria-label="Table Editor"><rect width="512" height="512" rx="112" fill="#a8325e"/><path d="M118 104H394A18 18 0 0 1 412 122V200H100V122A18 18 0 0 1 118 104Z" fill="#f3b3c9"/><path d="M118 104H394a18 18 0 0 1 18 18V390a18 18 0 0 1-18 18H118a18 18 0 0 1-18-18V122a18 18 0 0 1 18-18zM100 200H412M100 304H412M212 200V408" fill="none" stroke="#fff" stroke-width="28"/></svg>
+  ${b('new','new')}${b('open','open')}${b('save','save')}<span class="sep"></span>${b('undo','undo')}${b('redo','redo')}<span class="sep"></span>${b('addRow','row')}${b('addCol','col')}${b('addF','fx')}${b('del','del','delSel')}<span class="sep"></span>${b('copy','copy')}${b('paste','paste')}${b('group','group')}<span class="sep"></span>
+  <input id="q" type="search" placeholder="${h(L('search'))}" aria-label="${h(L('search'))}" value="${h(q)}"><span class="grow"></span>
+  <button class="btn" id="b-theme" data-a="theme" title="${h(L('theme',L(mode)))}" aria-label="${h(L('theme',L(mode)))}">${ic('theme')}</button><button class="btn" data-a="lang" title="${h(L('langT'))}">${lang.toUpperCase()}</button>${b('panel','panel')}`;
+  let qt0=0;$('q').addEventListener('input',()=>{clearTimeout(qt0);qt0=setTimeout(()=>{const t=T();if(!t)return;t.q=$('q').value;calcView();clampSel();grid.scrollTop=0;layout();draw();stat();panelSoon()},150)});
+  $('drop').textContent=L('dropH'); buttons();
+}
+function buttons(){const t=T(),s=(id,on)=>{const b=$('b-'+id);if(b)b.disabled=!on};s('undo',past.length);s('redo',future.length);for(const k of['save','addRow','addCol','addF','group'])s(k,!!t);for(const k of['del','copy'])s(k,t&&t.cols.length);$('b-panel')?.setAttribute('aria-pressed',panelOn());if($('q'))$('q').disabled=!t}
+function stat(){
+  const t=T();if(!t){$('stat').innerHTML='';return}const s=R(),n=(s.r1-s.r0+1)*(s.c1-s.c0+1);let o='';
+  if(n>1&&n<=2e6&&view.length){let c=0,k=0,su=0,mi=Infinity,ma=-Infinity;for(let r=s.r0;r<=s.r1;r++){const w=t.rows[view[r]];for(let j=s.c0;j<=s.c1;j++){const v=w[j];if(v===null)continue;c++;if(typeof v==='number'){k++;su+=v;if(v<mi)mi=v;if(v>ma)ma=v}}}
+    o=`<span>${L('count')} <b>${fi(c)}</b></span>`+(k?`<span>${L('sum')} <b>${nice(su)}</b></span><span>${L('mean')} <b>${nice(su/k)}</b></span><span>Min <b>${nice(mi)}</b></span><span>Max <b>${nice(ma)}</b></span>`:'')}
+  const part=t.q||Object.keys(t.filters).length; $('stat').innerHTML=(part?`<button data-a="clearF">${L('clearF')}</button><span>${L('rowsOf',fi(view.length),fi(t.rows.length))}</span>`:`<span>${L('rows',fi(t.rows.length))}</span>`)+`<span>${L('cols',t.cols.length)}</span>`+o;
+}
+function renderAll(){
+  const t=T();layout();$('hint').hidden=!!t;grid.hidden=!t;if(!t)$('hint').innerHTML=`<strong>${L('start')}</strong><p>${L('startP')}</p><div class="acts"><button class="btn main" data-a="open">${L('open')}</button>${btn('new','',L('emptyT'))}${btn('paste','',L('paste'))}${btn('example','',L('example'))}</div>`;
+  $('tabs').innerHTML=S.tables.map(x=>`<button class="tab" role="tab" data-t="${h(x.id)}" aria-selected="${x.id===S.active}">${h(x.name)}</button>`).join(''); $('tabs').querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  if($('q')&&document.activeElement!==$('q'))$('q').value=t?t.q:''; draw();stat();buttons();renderPanel();
+}
+function example(){
+  const src=L('exSrc').split('|'),rows=[];let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+  for(let g=0;g<12;g++){let p=400+Math.round(rnd()*rnd()*14000),u=150+rnd()*110;for(let y=2016;y<=2025;y++){p=Math.round(p*(1+rnd()*.018-.002));const m=Math.round(p*u*(.94+rnd()*.12)*.365);rows.push([L('exG',String.fromCharCode(65+g)),src[g%5===3?2:g%2],y,p,g===4&&y===2019?null:m,`${y+1}-0${1+Math.floor(rnd()*3)}-${String(1+Math.floor(rnd()*28)).padStart(2,'0')}`,null])}}
+  const n=L('exCols').split('|'),t=makeTable(L('exT'),n,rows); t.cols[3].sep=t.cols[4].sep=true; Object.assign(t.cols[6],{formula:`[${n[4]}] / [${n[3]}] / 365 * 1000`,dec:0,type:'number'}); t.cols[3].w=t.cols[4].w=150;t.cols[6].w=210; recalc(t); return t;
+}
+let mode=store.get('theme')||'auto';const mq=matchMedia('(prefers-color-scheme:dark)'),root=document.documentElement;
+function applyTheme(){const a=root.dataset.theme,d=mode==='dark'||mode==='auto'&&(a?a==='dark':mq.matches);root.classList.toggle('dark',d);document.querySelector('meta[name=theme-color]').content=d?'#1a1e22':'#ffffff'}
+mq.addEventListener('change',applyTheme);new MutationObserver(applyTheme).observe(root,{attributes:true,attributeFilter:['data-theme']});coarse.addEventListener('change',renderAll);
+$('file').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';if(f.length)openFiles(f)});
+let dn=0;addEventListener('dragenter',e=>{if(e.dataTransfer?.types.includes('Files')){dn++;$('drop').hidden=false}});addEventListener('dragleave',()=>{if(--dn<=0){dn=0;$('drop').hidden=true}});addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();dn=0;$('drop').hidden=true;const f=[...e.dataTransfer.files];if(f.length)openFiles(f)});
+addEventListener('pagehide',()=>{closeEd(true);if(saveT)persist()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveT)persist()});
+applyTheme(); $('panel').hidden=innerWidth<=820||store.get('panel')==='0'; bar();
+(async()=>{
+  const s=await restore(); if(s&&Array.isArray(s.tables)&&!S.tables.length){S=s;if(!T())S={...S,active:S.tables[0]?.id||null}}else if(!S.tables.length){const t=example();S={tables:[t],active:t.id}}
+  calcView();renderAll();document.body.dataset.ready=1;
+  if('launchQueue' in window)launchQueue.setConsumer(async p=>{const f=await Promise.all(p.files.map(x=>x.getFile()));if(f.length)openFiles(f)});
+  if('serviceWorker' in navigator&&!window.claude&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>
