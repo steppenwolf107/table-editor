@@ -1,9 +1,10 @@
 {
+  "id": "/table-editor/",
   "name": "Table Editor",
   "short_name": "Tables",
   "description": "Edit, check and summarise tabular data",
   "start_url": "./",
-  "scope": "./",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#eff1f3",
   "theme_color": "#a8325e",

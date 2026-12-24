@@ -1,11 +1,17 @@
-// Offline support. The cached copy starts at once and is refreshed in the background,
-// so a new version appears on the next start. Raise VERSION when the file list changes.
+// Offline support for the Table Editor. The page itself comes from the network when it answers within three seconds,
+// so a new version shows up at the next start. Without a connection the stored copy opens.
+// Raise VERSION when the file list changes.
 const PREFIX = 'table-editor-';
-const VERSION = PREFIX + 'v2';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
+const VERSION = PREFIX + 'v3';
+const FILES = ['./', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
+
+const scope = self.registration.scope;
+const keyOf = u => { const x = new URL(u); return x.origin + x.pathname.replace(/index\.html$/, ''); };
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(VERSION)
+    .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'no-cache' }))))
+    .then(() => self.skipWaiting()));
 });
 
 // Other apps on the same github.io address share this storage, so only own caches are removed.
@@ -15,14 +21,27 @@ self.addEventListener('activate', event => {
     .then(() => self.clients.claim()));
 });
 
+// Stores the complete answer, so a connection that breaks off halfway never leaves half a page behind.
+async function load(cache, key, url) {
+  const res = await fetch(url, { cache: 'no-cache', credentials: 'same-origin' });
+  if (!res.ok || res.redirected) return res;
+  // The body is already unpacked here, so its old length and encoding no longer apply
+  const headers = new Headers(res.headers); headers.delete('content-encoding'); headers.delete('content-length');
+  const body = await res.blob(), copy = () => new Response(body, { status: 200, headers });
+  await cache.put(key, copy()).catch(() => {});
+  return copy();
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.method !== 'GET' || !req.url.startsWith(scope)) return;
   event.respondWith((async () => {
-    const cache = await caches.open(VERSION);
-    const cached = await cache.match(req, { ignoreSearch: true });
-    const fresh = fetch(req, { cache: 'no-cache' }).then(async res => { if (res.ok) await cache.put(req, res.clone()); return res; });
-    if (cached) { event.waitUntil(fresh.catch(() => {})); return cached; }
-    return fresh.catch(async () => (req.mode === 'navigate' && await cache.match('index.html')) || Response.error());
+    const cache = await caches.open(VERSION), key = keyOf(req.url), page = req.mode === 'navigate';
+    const stored = await cache.match(key), fresh = load(cache, key, req.url);
+    event.waitUntil(fresh.catch(() => {}));
+    if (!stored) return fresh.catch(async () => (page && await cache.match(scope)) || Response.error());
+    if (!page) return stored;
+    const wait = new Promise(r => setTimeout(r, 3000, stored));
+    return Promise.race([fresh.then(r => r.ok ? r : stored, () => stored), wait]);
   })());
 });

@@ -39,6 +39,10 @@ The interface is available in **German and English** and in light and dark.
 - Excel files: values only. Formulas, colours and merged cells are not read. When exporting, formula columns are written as values and cell formats are kept. Data bars and colour scales stay live in Excel, other rules are written as fixed colours.
 - The current state is saved in the browser. Browsers may clear this storage, so export important data.
 
+## Switching apps
+
+Tap the logo at the top left to switch between Feder, Table Editor, Schematic Editor, Image Editor and R IDE. Your work is stored before the switch. The apps find each other as neighbouring folders on the same address, so the menu does not appear in a single downloaded file. The block between "App switcher start" and "App switcher end" in `index.html` is the same in all five apps.
+
 ## Code
 
 No build step and no dependency. Everything is in `index.html`, the interface texts are in `STRINGS` at the top of the script. Tests: `python3 tests/test.py` (needs Playwright and openpyxl).
