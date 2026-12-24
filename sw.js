@@ -1,7 +1,7 @@
 // Offline support. The cached copy starts at once and is refreshed in the background,
 // so a new version appears on the next start. Raise VERSION when the file list changes.
 const PREFIX = 'table-editor-';
-const VERSION = PREFIX + 'v1';
+const VERSION = PREFIX + 'v2';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', event => {

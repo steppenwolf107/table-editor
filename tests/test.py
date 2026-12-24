@@ -23,8 +23,7 @@ with sync_playwright() as p:
     pg.goto(URL); pg.wait_for_selector('body[data-ready]'); J = pg.evaluate
     def openf(*f): pg.set_input_files('#file', list(f)); pg.wait_for_timeout(350)
     types = lambda: J('T().cols.map(c=>c.type)'); rows = lambda: J('T().rows'); names = lambda: J('T().cols.map(c=>c.name)')
-    ok('example loads', J('[T().rows.length,T().cols.length]'), [120, 7])
-    ok('example formula', J('Math.abs(T().rows[0][6]-T().rows[0][4]/T().rows[0][3]/365*1000)<1e-9'))
+    ok('starts empty', [J('S.tables.length'), pg.is_visible('#hint')], [0, True])
     openf(w('a.csv', "Name;PLZ;Menge;Preis;Datum;Aktiv\nMüller;0312;1'500;12,5;03.02.2024;TRUE\n\"Ab;c \"\"x\"\"\";8001;NA;0,125;31.12.2025;FALSE\n".encode('cp1252')))
     ok('csv types', types(), ['text', 'text', 'number', 'number', 'date', 'bool'])
     ok('csv values', rows(), [['Müller', '0312', 1500, 12.5, '2024-02-03', True], ['Ab;c "x"', '8001', None, .125, '2025-12-31', False]])
@@ -40,7 +39,40 @@ with sync_playwright() as p:
     ok('f arithmetic', f('[a] + [b c] * 2 ^ 2'), [9, 4, None]); ok('f divide by zero', f('[a]/[b c]'), [.5, None, None]); ok('f minus power', f('-2^2 + 10 - 3 - 2'), [1, 1, 1])
     ok('f if', f('if([a] > 2 and not [b c] = 1; "big"; "small")'), ['small', 'big', 'small']); ok('f share', f('[b c]/total([b c])'), [2/7, 0, 5/7]); ok('f dates', f('[d] - [d] + year([d])'), [2024, 2024, None]); ok('f round', f('round(1.005, 2)'), [1.01]*3)
     ok('f text', f('left([d],4) & "x"'), ['2024x', '2024x', 'x'])
-    for x in ['[zz]', 'foo(1)', '1 +', '(1', 'round()', '1 2', 'total(1)', '[r]', 'constructor(1)', '']: ok('f error ' + x, isinstance(f(x), str))
+    for x in ['[zz]', 'foo(1)', '1 +', '(1', 'round()', '1 2', 'total(1)', 'lookup(1, "nope", "a", "b")', '[r]', 'constructor(1)', '']: ok('f error ' + x, isinstance(f(x), str))
+    ok('f german', f('wenn([a] > 2 und nicht [b c] = 1; "gross"; "klein")'), ['klein', 'gross', 'klein']); ok('f umlaut', f('länge(glätten(" a  b "))'), [3]*3)
+    ok('f window', [f('cumsum([b c])'), f('prev([a])'), f('rang([b c])'), f('row()')], [[2, 2, 7], [None, 1, 4], [2, 3, 1], [1, 2, 3]]); ok('f countif', f('countif([a], 4)'), [1, 1, 1]); ok('f sumif', f('sumif([d], [d], [b c])'), [2, 0, 5])
+    ok('f date', [f('addmonths(date(2024, 1, 31), 1)'), f('week("2027-01-01")'), f('weekday("2026-12-24")'), f('quarter([d])')], [['2024-02-29']*3, [53]*3, [4]*3, [1, 1, None]]); ok('f mod', f('mod(-1, 3)'), [2]*3); ok('f leading =', f('=1+1'), [2]*3)
+    ok('directory complete', J("[...Object.keys(FN),...Object.keys(AGG),...Object.keys(COLF),'if','lookup'].filter(n=>!FNS.some(f=>f.n===n)).concat(FNS.filter(f=>!(f.n in FN||f.n in AGG||f.n in COLF||['if','lookup'].includes(f.n))).map(f=>f.n))"), [])
+    ok('directory examples work', J("(()=>{const o=S.tables;look=[{name:'Tabelle 2',cols:[{name:'ID'},{name:'Name'}],rows:[]},{name:'Table 2',cols:[{name:'ID'},{name:'Name'}],rows:[]}];const t={name:'q',cols:[{name:'A'},{name:'B'}],rows:[]},bad=[];for(const l of['en','de']){lang=l;for(const f of FNS)try{compile(fnEx(f),t)}catch(e){bad.push(f.n+': '+e)}}lang='en';return bad})()"), [])
+    # lookup follows changes in the other table
+    J("addTables([makeTable('ref',['id','v'],[['x',1],['y',2]]),makeTable('use',['id'],[['Y'],['z']])]);S={...S,active:S.tables.at(-1).id};calcView();renderAll();insCol({formula:'',type:'number'})")
+    pg.wait_for_timeout(100); pg.click('#cform'); pg.keyboard.type('loo'); ok('suggests function', 'lookup(' in pg.inner_text('#fsug')); pg.keyboard.press('Enter'); ok('takes suggestion', pg.input_value('#cform'), 'lookup()'); pg.keyboard.type('[i'); ok('suggests column', '[id]' in pg.inner_text('#fsug')); pg.keyboard.press('Tab'); pg.keyboard.type(', "ref", "id", "v"'); ok('preview', 'Preview: 2' in pg.inner_text('#ferr')); pg.click('[data-a=applyF]'); pg.wait_for_timeout(100)
+    ok('lookup', J('T().rows.map(r=>r[1])'), [2, None]); J("S={...S,active:S.tables.find(t=>t.name==='ref').id};calcView();setCells([[1,1,99]])"); ok('lookup refreshed', J("S.tables.find(t=>t.name==='use').rows[0][1]"), 99)
+    # directory dialog
+    J("S={...S,active:S.tables.find(t=>t.name==='use').id};calcView();renderAll();select(0,1,false,'col');renderPanel()"); pg.fill('#cform', ''); pg.click('#panel [data-a=fnDir] >> nth=0'); pg.fill('#fq', 'round'); pg.click('#fnl [data-n=round]'); ok('insert from directory', pg.input_value('#cform'), 'round()'); pg.fill('#cform', ''); pg.keyboard.press('Escape'); J("grid.focus()")
+    # formatting
+    J("addTables([makeTable('fmt',['k','n','p'],[['a',1,'10%'],['b',2,'25%'],['c',3,'5%'],['a',4,null]])]);store.set('fmt','1');fmtBar()"); ok('percent column', J('[T().cols[2].pct,T().rows[1][2],show(T().rows[1][2],T().cols[2])]'), [True, .25, '25 %'])
+    J('select(1,2)'); pg.focus('#grid'); pg.keyboard.type('30'); pg.keyboard.press('Enter'); ok('typed percent', rows()[1][2], .3)
+    J('select(1,0);select(2,1,true)'); pg.focus('#grid'); pg.keyboard.press('Control+b'); pg.click('#fmt [data-a=pal][data-p=bg]'); pg.click('#pop [data-v=y]'); ok('bold and highlight', pg.locator('.c.fb.hl-y').count(), 4); pg.screenshot(path='/tmp/f.png')
+    J('select(0,0,false,"row")'); pg.click('#b-del'); pg.wait_for_timeout(80); ok('format follows rows', J("T().st.map(o=>o?Object.keys(o).length:0)"), [2, 2]) if False else ok('format follows rows', J("[0,1,2].map(i=>styleOf(T(),i,0,[])?.bg||'')"), ['y', 'y', '']); pg.keyboard.press('Control+z') if False else J('undo()')
+    J('insRows(0,[[null,null,null]])'); ok('format after insert', J("[0,1,2,3,4].map(i=>styleOf(T(),i,0,[])?.bg||'')"), ['', '', 'y', 'y', '']); J('undo()')
+    J("select(0,1,false,'col')"); pg.click('#fmt [data-p=i]'); ok('column format', J("[T().cols[1].st.i,styleOf(T(),1,1,[]).b,styleOf(T(),1,1,[]).i]"), [True, True, True])
+    # conditional formatting through the dialog
+    pg.click('#fmt [data-a=cfDlg]'); pg.select_option('#cfop', 'ge'); pg.click('[data-a=cfAdd]'); ok('value required', pg.inner_text('#cferr'), 'Enter a value.'); pg.fill('#cfa', '3'); pg.click('#dlg [data-p=bg][data-v=g]'); pg.check('#cfrow'); pg.click('[data-a=cfAdd]'); ok('rule listed', 'at least 3' in pg.inner_text('.rule'))
+    pg.select_option('#cfop', 'bar'); pg.click('[data-a=cfAdd]'); pg.click('#dlg [data-a=close]'); ok('rule result', J("[0,1,2,3].map(i=>styleOf(T(),i,0,rules(T()))?.bg||'')"), ['', 'y', 'g', 'g']); ok('data bar', J("styleOf(T(),0,1,rules(T())).css.includes('25.0%')"))
+    def rule(c, op, a='', b=''): return J("([c,op,a,b])=>{const t={...T(),cols:T().cols.map((x,i)=>({...x,cf:i===c?[{op,a,b,bg:'r'}]:[]}))};return t.rows.map((r,i)=>styleOf({...t,st:null},i,c,rules(t))?.bg==='r'?1:0)}", [c, op, a, b])
+    ok('rule kinds', [rule(0, 'dup'), rule(0, 'uniq'), rule(1, 'top', '1'), rule(1, 'bottom', '2'), rule(1, 'between', '2', '3'), rule(1, 'above'), rule(2, 'blank'), rule(0, 'contains', 'A'), rule(1, 'formula', '[n] > 1 and [k] = "a"'), rule(2, 'gt', '9%')], [[1,0,0,1],[0,1,1,0],[0,0,0,1],[1,1,0,0],[0,1,1,0],[0,0,1,1],[0,0,0,1],[1,0,0,1],[0,0,0,1],[1,1,0,0]])
+    pg.locator('.h').nth(0).click(); pg.wait_for_timeout(120)
+    # total row, frozen column, fill, context menu, split
+    J("(()=>{sel.ac=1;setCol(c=>{c.agg='sum'},{look:true,keep:true});sel.ac=0;A.freeze()})()"); ok('total row', '10' in pg.inner_text('#tot')); ok('frozen', [J('FZ'), pg.locator('#gut .c').count(), pg.locator('#corner .h').count()], [1, 4, 1])
+    pg.locator('#gut .c').nth(2).click(); ok('click in frozen column', J('[sel.ar,sel.ac]'), [2, 0])
+    J("addTables([makeTable('fill',['a','d'],[[1,'2024-01-30'],[3,'2024-01-31'],[null,null],[null,null]])]);sel={ar:0,ac:0,fr:3,fc:1,kind:'cell'};fillDown(1)"); ok('continue series', rows()[2:], [[5, '2024-02-01'], [7, '2024-02-02']])
+    J('select(0,0)'); b0 = pg.locator('#cells .c').nth(2).bounding_box(); pg.mouse.click(b0['x']+10, b0['y']+10, button='right'); ok('context menu', pg.is_visible('#pop [data-a=above]')); pg.click('#pop [data-a=below]'); ok('insert below', J('[T().rows.length,T().rows[2][0],T().rows[3][0]]'), [5, None, 5])
+    J("select(0,0);select(1,0,true)"); hb = pg.locator('#hdl').bounding_box(); pg.mouse.move(hb['x']+5, hb['y']+5); pg.mouse.down(); pg.mouse.move(hb['x'], hb['y']+35, steps=4); pg.mouse.up(); ok('drag fill', rows()[2][0], 5)
+    J("addTables([makeTable('sp',['x'],[['a, 1'],['b, 2']])])"); pg.locator('.h').first.click(); pg.wait_for_timeout(120); pg.click('[data-a=split]'); ok('split', rows(), [['a, 1', 'a', 1], ['b, 2', 'b', 2]])
+    J("select(0,0)"); pg.focus('#grid'); pg.keyboard.type('='); pg.wait_for_timeout(100); ok('equals sign starts a formula', [J('T().cols.length'), J('document.activeElement.id')], [4, 'cform'])
+    J("addTables([makeTable('f2',['a','b c','d'],[[1,2,'2024-01-01'],[4,0,'2024-03-01'],[null,5,null]])])")
     # editing with the keyboard, undo, column rename
     pg.click('#b-addF'); pg.fill('#cform', '[a] * 10'); pg.click('[data-a=applyF]'); pg.wait_for_timeout(100); ok('formula column', J('T().rows.map(r=>r[1])'), [10, 40, None])
     J("select(0,0)"); pg.focus('#grid'); pg.keyboard.type('7'); pg.keyboard.press('Enter'); ok('typing recalculates', J('T().rows[0]').count(70), 1)
@@ -67,15 +99,17 @@ with sync_playwright() as p:
     n, x = exp('csv1'); ok('csv out', [n, x.decode('utf-8-sig')], ['Ex port.csv', 't;n;d;z;b\r\n"a;""<&";-1.25;2024-02-29;2024-01-02 13:45;TRUE\r\n"=1+1\nx";;;;FALSE\r\n'])
     before = [types(), rows()]; openf(w('back.csv', x)); ok('csv round trip', [types(), rows()], before); J("S.active=S.tables.find(t=>t.name==='Ex/port').id;calcView();renderAll()")
     n, x = exp('xlsx'); wb = openpyxl.load_workbook(io.BytesIO(x)); sh = wb['Ex port']; ok('xlsx out', [[c.value for c in r] for r in sh.iter_rows()], [['t', 'n', 'd', 'z', 'b'], ['a;"<&', -1.25, datetime.datetime(2024, 2, 29), datetime.datetime(2024, 1, 2, 13, 45), True], ['=1+1\nx', None, None, None, False]]); ok('xlsx text is not a formula', sh['A3'].data_type, 's' if sh['A3'].data_type == 's' else 'inlineStr')
+    J("S={...S,active:S.tables.find(t=>t.name==='fmt').id};calcView();renderAll()"); n, x = exp('xlsx'); sh = openpyxl.load_workbook(io.BytesIO(x))['fmt']; ok('xlsx formats', [sh['A3'].font.b, sh['A3'].fill.fgColor.rgb, sh['B2'].font.i, sh['A4'].fill.fgColor.rgb, sh['C2'].number_format, sh.freeze_panes, len(sh.conditional_formatting)], [True, 'FFFFF1A8', True, 'FFCFEECB', '0.######%', 'B2', 1])
+    openf(w('pct.xlsx', x)); ok('xlsx percent back', J("S.tables.filter(t=>/^fmt/.test(t.name)).at(-1).cols[2].pct"), True)
     n, x = exp('proj'); k = J('S.tables.length'); openf(w(n, x)); ok('project round trip', [J('S.tables.length'), J("S.tables.filter(t=>t.cols.some(c=>c.formula)).length")], [2*k, 2*J(f"S.tables.slice({k}).filter(t=>t.cols.some(c=>c.formula)).length")])
     ok('r code', J("toR({cols:[{name:'a',type:'number'},{name:'d',type:'date'}]},[[1,'2024-01-01'],[null,null]])"), 'tibble::tibble(\n  `a` = c(1, NA),\n  `d` = as.Date(c("2024-01-01", NA))\n)')
     # hostile content
     evil = '<img src=x onerror=window.pwn=1>'
-    openf(w('e.csv', f'"{evil}","{evil}2"\n"{evil}",1\n')); openf(w('p.json', json.dumps({'app': 'table-editor', 'tables': [{'id': evil, 'name': evil, 'cols': [{'id': evil, 'name': evil, 'type': evil, 'w': evil, 'dec': evil, 'formula': evil}], 'rows': [[evil], 5], 'sort': 3, 'filters': {evil: {'min': evil, 'text': evil}}}]}))); pg.click('.h'); pg.click('#b-group'); pg.wait_for_timeout(200); ok('no script from data', [J('window.pwn||0'), pg.locator('img').count()], [0, 0]); pg.keyboard.press('Escape')
+    openf(w('e.csv', f'"{evil}","{evil}2"\n"{evil}",1\n')); openf(w('p.json', json.dumps({'app': 'table-editor', 'tables': [{'id': evil, 'name': evil, 'cols': [{'id': evil, 'name': evil, 'type': evil, 'w': evil, 'dec': evil, 'formula': evil, 'unit': evil, 'agg': evil, 'st': {'bg': evil, 'b': 1}, 'cf': [{'op': 'contains', 'a': evil, 'bg': evil}, {'op': evil}]}], 'st': [{evil: {'bg': evil}}], 'fz': evil, 'rows': [[evil], 5], 'sort': 3, 'filters': {evil: {'min': evil, 'text': evil}}}]}))); pg.click('.h'); pg.click('#b-group'); pg.wait_for_timeout(200); ok('no script from data', [J('window.pwn||0'), pg.locator('img').count()], [0, 0]); pg.keyboard.press('Escape')
     openf(w('bad.xlsx', b'PK\x03\x04junk')); ok('damaged file message', 'could not be read' in pg.inner_text('#toast'))
     # persistence and offline start
     J("addTables([makeTable('keep',['a'],[[1]])])"); pg.wait_for_timeout(900); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('restored', J('T().name'), 'keep')
-    pg.wait_for_timeout(500); cx.set_offline(True); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('offline start', J('T().name'), 'keep'); cx.set_offline(False)
+    pg.wait_for_timeout(900); cx.set_offline(True); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('offline start', J('T().name'), 'keep'); cx.set_offline(False)
     # size
     big = 'id,txt,v,d\n' + ''.join(f'{i},row {i%977},{i*.37:.2f},2024-{i%12+1:02d}-{i%28+1:02d}\n' for i in range(100000))
     t = time.time(); pg.set_input_files('#file', w('big.csv', big)); 
@@ -89,8 +123,10 @@ with sync_playwright() as p:
         d = os.environ['SHOTS']
         for nm, o, dark in [('desk', dict(viewport={'width': 1194, 'height': 780}), 0), ('dark', dict(viewport={'width': 1194, 'height': 780}, color_scheme='dark', has_touch=True, is_mobile=True), 1), ('phone', dict(viewport={'width': 390, 'height': 780}, has_touch=True, is_mobile=True, device_scale_factor=2), 0)]:
             c2 = b.new_context(locale='de-CH', **o); q = c2.new_page(); q.goto(URL); q.wait_for_selector('body[data-ready]'); q.wait_for_timeout(200)
+            q.evaluate("addTables([makeTable('Beispiel',['Gemeinde','Herkunft','Jahr','Einwohner','Verbrauch m³','Verlust','Status'],Array.from({length:40},(_,i)=>['Gemeinde '+String.fromCharCode(65+i%8),['Quelle','See'][i%2],2020+i%5,900+i*137%4000,60000+i*7919%90000,(5+i*7%20)+'%',i%4?'ok':'prüfen']))]);T().cols[4].cf=[{op:'bar',bg:'b'}];T().cols[5].cf=[{op:'heat'}];T().cols[6].cf=[{op:'eq',a:'prüfen',bg:'o',bold:true}];T().cols[4].agg='sum';T().cols[5].agg='mean';T().cols[3].sep=true;T().cols[4].sep=true;T().fz=1;T().st=[,,{[T().cols[0].id]:{b:true,bg:'y'}}];renderAll()"); q.wait_for_timeout(100)
             if nm == 'phone': q.screenshot(path=f'{d}/phone0.png'); q.locator('.h').nth(1).tap(); q.wait_for_timeout(100); q.locator('.h').nth(1).tap()
-            else: q.evaluate("select(1,4);select(9,4,true)" if nm == 'desk' else "select(0,6,false,'col')")
+            else: q.evaluate("select(0,4);insCol({formula:'',type:'number'})" if nm == 'desk' else "store.set('fmt','1');select(3,5);A.cfDlg()"); q.wait_for_timeout(150)
+            if nm == 'desk': q.screenshot(path=f'{d}/desk0.png'); q.keyboard.type('[Verbrauch m³] / [Einwohner] + ru')
             q.wait_for_timeout(300); q.screenshot(path=f'{d}/{nm}.png'); ok(nm + ' no sideways scroll', q.evaluate('document.documentElement.scrollWidth<=innerWidth'))
     b.close()
 print('FAILED' if fails else 'All passed', fails or '')
