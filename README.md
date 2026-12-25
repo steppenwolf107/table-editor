@@ -21,8 +21,12 @@ The interface is available in **German and English** and in light and dark.
 | Use another table | `lookup([ID], "Other table", "ID", "Name")` or `sverweis(…)` |
 | Format | Bold, italic, underline, strikethrough, text colour, highlight, alignment, percent, decimals and unit |
 | Conditional formatting | Rules per column: comparisons, duplicates, top and bottom values, average, formula, data bars. **Colour gradients** with 12 palettes or own colours, limits by values, percentiles or fixed numbers with a middle, smooth or in 3, 5 or 7 classes. **One colour per value** for categories, each colour can be changed. **Symbols** with own limits. A rule can colour the whole row. Tap a rule to change it |
-| Charts | **New chart** in the toolbar makes a sheet of its own next to the tables. Columns, bars, line, area, scatter, ring, histogram and box plot. Settings are on the right, on phones and upright tablets below the chart. The **Charts** switch in the side panel shows small previews of all charts of a table. Charts follow the data and the filters. Save as PNG or SVG, copy as a picture, or turn the numbers into a table |
-| Total row, frozen columns | In the column details |
+| Empty sheet | Every start offers an empty sheet with 100 columns and 1000 rows. If you come back within 30 minutes, the last sheet stays open. Columns take their type from what you type. It grows when you paste or write near the edge. Files, charts and groups only use the filled part. Texts in the first row above numbers or dates count as headers |
+| Freeze | **Freeze** button in the toolbar: first row, first column, up to the selected cell, or any number of rows (up to 50) and columns (up to 30). Column names always stay visible. Frozen rows are the top rows of the current view |
+| Charts | **New chart** in the toolbar makes a sheet of its own next to the tables. Columns, bars, line, area, scatter, ring, histogram, box plot, density, violin, cumulative distribution, heatmap, correlations, Sankey and network. Settings are on the right, on phones and upright tablets below the chart. **About this chart** explains each kind and names the matching R functions. **Examples** adds invented data with a finished chart. The **Charts** switch in the side panel shows small previews of all charts of a table. Charts follow the data and the filters. Save as PNG or SVG, copy as a picture, or turn the numbers into a table |
+| Density, violin, cumulative | One or several groups on one graph, as ridges (density) or on separate graphs. Single values as jitter, ticks or inside the shape. The bandwidth follows `bw.nrd0` in R and is changed with **Smoothing** |
+| Sankey, network | Need a column with the origin, one with the target and, if wanted, an amount. A Sankey diagram can have up to six steps |
+| Total row | In the column details |
 | Rows | Right-click or press and hold: insert, duplicate, delete, fill down, show only this value |
 | Continue a series | Pull the corner of a selection down with the mouse. Ctrl+D copies down |
 | Summarise | Group by one or more columns. The visible rows become a new table |
@@ -37,6 +41,7 @@ The interface is available in **German and English** and in light and dark.
 
 ## Limits
 
+- Networks show at most 150 points, heatmaps 60 rows and columns, correlations 25 columns. More than 4000 single values are thinned out, the curves use all of them. The chart then says so.
 - Excel files: values only. Formulas, colours and merged cells are not read. When exporting, formula columns are written as values and cell formats are kept. Data bars, smooth gradients (as three colours) and symbols stay live in Excel, other rules are written as fixed colours. Charts are not part of the Excel file. They are kept in the project file.
 - The current state is saved in the browser. Browsers may clear this storage, so export important data.
 
