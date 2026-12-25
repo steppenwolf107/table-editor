@@ -20,7 +20,8 @@ The interface is available in **German and English** and in light and dark.
 | Calculate | Formula column, for example `[Consumption] / [Population] * 1000`. Suggestions and a preview appear while typing, **All functions** opens a searchable directory. Function names work in English and German (`round`, `runden`) |
 | Use another table | `lookup([ID], "Other table", "ID", "Name")` or `sverweis(…)` |
 | Format | Bold, italic, underline, strikethrough, text colour, highlight, alignment, percent, decimals and unit |
-| Conditional formatting | Rules per column: comparisons, duplicates, top and bottom values, average, formula, data bars and colour scales. A rule can colour the whole row |
+| Conditional formatting | Rules per column: comparisons, duplicates, top and bottom values, average, formula, data bars. **Colour gradients** with 12 palettes or own colours, limits by values, percentiles or fixed numbers with a middle, smooth or in 3, 5 or 7 classes. **One colour per value** for categories, each colour can be changed. **Symbols** with own limits. A rule can colour the whole row. Tap a rule to change it |
+| Charts | **New chart** in the toolbar makes a sheet of its own next to the tables. Columns, bars, line, area, scatter, ring, histogram and box plot. Settings are on the right, on phones and upright tablets below the chart. The **Charts** switch in the side panel shows small previews of all charts of a table. Charts follow the data and the filters. Save as PNG or SVG, copy as a picture, or turn the numbers into a table |
 | Total row, frozen columns | In the column details |
 | Rows | Right-click or press and hold: insert, duplicate, delete, fill down, show only this value |
 | Continue a series | Pull the corner of a selection down with the mouse. Ctrl+D copies down |
@@ -36,12 +37,12 @@ The interface is available in **German and English** and in light and dark.
 
 ## Limits
 
-- Excel files: values only. Formulas, colours and merged cells are not read. When exporting, formula columns are written as values and cell formats are kept. Data bars and colour scales stay live in Excel, other rules are written as fixed colours.
+- Excel files: values only. Formulas, colours and merged cells are not read. When exporting, formula columns are written as values and cell formats are kept. Data bars, smooth gradients (as three colours) and symbols stay live in Excel, other rules are written as fixed colours. Charts are not part of the Excel file. They are kept in the project file.
 - The current state is saved in the browser. Browsers may clear this storage, so export important data.
 
 ## Switching apps
 
-Tap the logo at the top left to switch between Feder, Table Editor, Schematic Editor, Image Editor and R IDE. Your work is stored before the switch. The apps find each other as neighbouring folders on the same address, so the menu does not appear in a single downloaded file. The block between "App switcher start" and "App switcher end" in `index.html` is the same in all five apps.
+Tap the logo at the top left to switch between Feder, Table Editor, Schematic Editor, Slide Editor, Image Editor and R IDE. Your work is stored before the switch. The apps find each other as neighbouring folders on the same address, so the menu does not appear in a single downloaded file. The block between "App switcher start" and "App switcher end" in `index.html` is the same in all six apps.
 
 ## Code
 

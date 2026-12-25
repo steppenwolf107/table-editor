@@ -18,7 +18,7 @@ tmp = tempfile.mkdtemp()
 def w(n, b):
     p = os.path.join(tmp, n); open(p, 'wb').write(b if isinstance(b, bytes) else b.encode()); return p
 with sync_playwright() as p:
-    b = p.chromium.launch(); cx = b.new_context(viewport={'width': 1194, 'height': 780}, locale='en-GB', accept_downloads=True, permissions=['clipboard-read', 'clipboard-write'])
+    b = p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--no-sandbox']); cx = b.new_context(viewport={'width': 1194, 'height': 780}, locale='en-GB', accept_downloads=True, permissions=['clipboard-read', 'clipboard-write'])
     pg = cx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     pg.goto(URL); pg.wait_for_selector('body[data-ready]'); J = pg.evaluate
     def openf(*f): pg.set_input_files('#file', list(f)); pg.wait_for_timeout(350)
@@ -110,12 +110,41 @@ with sync_playwright() as p:
     # persistence and offline start
     J("addTables([makeTable('keep',['a'],[[1]])])"); pg.wait_for_timeout(900); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('restored', J('T().name'), 'keep')
     pg.wait_for_timeout(900); cx.set_offline(True); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('offline start', J('T().name'), 'keep'); cx.set_offline(False)
+    # charts
+    J("""addTables([makeTable('ch',['Typ','Datum','Jahr','Menge','Druck'],[['A','2024-01-05',2023,10,1],['A','2024-01-20',2024,30,2],['B','2024-02-03',2023,5,3],['B','2024-04-01',2024,null,4],[null,'2024-04-09',2024,-7,9]])])"""); J('newChart()')
+    ok('chart is a sheet', J("[!!C(),T()===undefined,!document.querySelector('#chart').hidden,document.querySelectorAll('.tab').length===S.tables.length+S.charts.length]"), [True] * 4)
+    st = lambda o: J("o=>{const t=tabOf(C()),i=n=>t.cols.find(c=>c.name===n)?.id;setCh({split:undefined,per:undefined,stack:undefined,sort:undefined,...o,x:i(o.x),ys:(o.ys||[]).map(i),...(o.split?{split:i(o.split)}:{})});const d=chData(C());return d.err||d.cats.map(c=>[c.label,c.v])}", o)
+    ok('chart sums', st(dict(kind='col', x='Typ', ys=['Menge'], agg='sum')), [['A', [40]], ['B', [5]], [J("L('empty')"), [-7]]])
+    ok('chart months', st(dict(kind='line', x='Datum', ys=['Menge'], agg='mean', per='month')), [['Jan 2024', [20]], ['Feb 2024', [5]], ['Apr 2024', [-7]]])
+    ok('chart split', st(dict(kind='col', x='Jahr', ys=['Druck'], split='Typ', agg='max', sort='x')), [['2023', [1, 3, None]], ['2024', [2, 4, 9]]])
+    ok('chart counts rows', st(dict(kind='bar', x='Typ', agg='count'))[0], ['A', [2]])
+    ok('ring leaves out negatives', st(dict(kind='pie', x='Typ', ys=['Menge'], agg='sum')), [['A', [40]], ['B', [5]]])
+    ok('chart follows filter', J("(()=>{const t=tabOf(C());S.tables=S.tables.map(x=>x===t?{...x,q:'B'}:x);const n=chRows(C()).length;S.tables=S.tables.map(x=>x.id===t.id?{...x,q:''}:x);return n})()"), 2)
+    ok('every kind draws', J("KINDS.map(k=>{setKind(k);const r=drawChart(C(),700,400);return r.err||/NaN|undefined|Infinity/.test(r.svg)?k+(r.err||' NaN'):''}).join('')"), '')
+    ok('empty data does not break', J("(()=>{const t=makeTable('leer',['a','b'],[]);return KINDS.filter(k=>!drawChart({id:'q',name:'',table:t.id,kind:k,x:t.cols[0].id,ys:[t.cols[1].id],agg:'sum'},400,300).err).join()})()"), '')
+    J("setKind('col')"); J("A.save()")
+    with pg.expect_download() as dl: pg.click('[data-x=proj]')
+    J("document.getElementById('dlg').close()"); n0 = J('[S.tables.length,S.charts.length]'); dl.value.save_as(os.path.join(tmp, 'c.json')); openf(os.path.join(tmp, 'c.json'))
+    ok('charts in the project file', J("[S.charts.length,!chData(S.charts.at(-1)).err,new Set(S.charts.map(c=>c.id)).size===S.charts.length]"), [n0[1] * 2, True, True])
+    ok('table takes its charts along', J("(()=>{const n=S.charts.length;goSheet(S.charts.at(-1).table);A.delTab();const m=S.charts.length;A.undo();return[n-m,S.charts.length-n]})()"), [1, 0])
+    ok('foreign project cannot inject', J("cleanChart({kind:'<b>',table:'x'},[])"), None)
+    # gradients, colours per value, symbols
+    J("addTables([makeTable('cf',['n','t'],[[0,'x'],[50,'y'],[100,'x'],[null,null]])])")
+    css = lambda f, k=0: J("([f,k])=>{const t={...T(),cols:T().cols.map((c,i)=>i===k?{...c,cf:[cleanCf(f)]}:c)};const g=ruleG(t,t.cols[k],k,t.cols[k].cf[0]);return t.rows.map(r=>g(r[k])).map(x=>x?x.css||x.ico:null)}", [f, k])
+    g = css(dict(op='grad', pal='own', c1='#ffffff', c3='#000000')); ok('empty cell stays plain', g[3], None); ok('gradient colours', ['#ffffff' in g[0], '#808080' in g[1], '#000000' in g[2]], [True] * 3)
+    c = css(dict(op='cat'), 1); ok('same value same colour', [c[0] == c[2], c[0] != c[1], c[3]], [True, True, None])
+    i = css(dict(op='icons', set='arrows', a='40', b='80')); ok('symbols', ['▼' in i[0], '▶' in i[1], '▲' in i[2]], [True] * 3)
+    ok('rule cleaned', J("cleanCf({op:'grad',pal:'x',c1:'red;}',steps:4,map:{a:99}})"), dict(op='grad', pal='blue', lim=''))
+    # example data of the first version, even when it was edited
+    J("(async()=>{addTables([makeTable('Beispiel (erfunden)',['a'],[['geändert']])]);localStorage.removeItem('tables-noex');await persist()})()"); pg.wait_for_timeout(700); pg.reload(); pg.wait_for_selector('body[data-ready]'); pg.wait_for_timeout(300)
+    ok('example removed', J("S.tables.some(t=>t.name==='Beispiel (erfunden)')"), False); J('A.undo()'); ok('and can come back', J("S.tables.some(t=>t.name==='Beispiel (erfunden)')"), True); J('A.redo()')
     # size
     big = 'id,txt,v,d\n' + ''.join(f'{i},row {i%977},{i*.37:.2f},2024-{i%12+1:02d}-{i%28+1:02d}\n' for i in range(100000))
     t = time.time(); pg.set_input_files('#file', w('big.csv', big)); 
     while J('T().rows.length') != 100000 and time.time()-t < 60: time.sleep(.1)
     print('     100k rows opened in %.1f s' % (time.time()-t))
     J('select(0,1)'); print('     sort 100k: %d ms, edit: %d ms, draw: %d ms' % tuple(J("[()=>A.asc(),()=>setCells([[5,1,'x']]),draw].map(f=>{const t=performance.now();f();return Math.round(performance.now()-t)})")))
+    print('     chart of 100k rows: %d ms' % J("(()=>{const t=performance.now();newChart();return performance.now()-t})()")); J('goSheet(C().table)')
     J('move(1e9,0)'); pg.wait_for_timeout(200); ok('last row visible', J("document.querySelector('#gut .on')!==null"))
     ok('page errors', [e for e in errs if 'Failed to load' not in e and 'ERR_INTERNET' not in e], [])
     # screens
