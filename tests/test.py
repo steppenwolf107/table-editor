@@ -24,6 +24,7 @@ with sync_playwright() as p:
     def openf(*f): pg.set_input_files('#file', list(f)); pg.wait_for_timeout(350)
     types = lambda: J('T().cols.map(c=>c.type)'); rows = lambda: J('T().rows'); names = lambda: J('T().cols.map(c=>c.name)')
     ok('starts with an empty sheet', J('[S.tables.length,T().cols.length,T().rows.length,pristine(T())]'), [1, 100, 1000, True])
+    tab = lambda k: J('k=>{if(curTab()!==k||fold)setTab(k,true);fold=false;tabBar();fmtBar()}', k)
     openf(w('a.csv', "Name;PLZ;Menge;Preis;Datum;Aktiv\nMüller;0312;1'500;12,5;03.02.2024;TRUE\n\"Ab;c \"\"x\"\"\";8001;NA;0,125;31.12.2025;FALSE\n".encode('cp1252')))
     ok('csv types', types(), ['text', 'text', 'number', 'number', 'date', 'bool'])
     ok('csv values', rows(), [['Müller', '0312', 1500, 12.5, '2024-02-03', True], ['Ab;c "x"', '8001', None, .125, '2025-12-31', False]])
@@ -54,8 +55,8 @@ with sync_playwright() as p:
     # formatting
     J("addTables([makeTable('fmt',['k','n','p'],[['a',1,'10%'],['b',2,'25%'],['c',3,'5%'],['a',4,null]])]);store.set('fmt','1');fmtBar()"); ok('percent column', J('[T().cols[2].pct,T().rows[1][2],show(T().rows[1][2],T().cols[2])]'), [True, .25, '25 %'])
     J('select(1,2)'); pg.focus('#grid'); pg.keyboard.type('30'); pg.keyboard.press('Enter'); ok('typed percent', rows()[1][2], .3)
-    J('select(1,0);select(2,1,true)'); pg.focus('#grid'); pg.keyboard.press('Control+b'); pg.click('#fmt [data-a=pal][data-p=bg]'); pg.click('#pop [data-v=y]'); ok('bold and highlight', pg.locator('.c.fb.hl-y').count(), 4); pg.screenshot(path='/tmp/f.png')
-    J('select(0,0,false,"row")'); pg.click('#b-del'); pg.wait_for_timeout(80); ok('format follows rows', J("T().st.map(o=>o?Object.keys(o).length:0)"), [2, 2]) if False else ok('format follows rows', J("[0,1,2].map(i=>styleOf(T(),i,0,[])?.bg||'')"), ['y', 'y', '']); pg.keyboard.press('Control+z') if False else J('undo()')
+    tab('start'); J('select(1,0);select(2,1,true)'); pg.focus('#grid'); pg.keyboard.press('Control+b'); pg.click('#fmt [data-a=pal][data-p=bg]'); pg.click('#pop [data-v=y]'); ok('bold and highlight', pg.locator('.c.fb.hl-y').count(), 4); pg.screenshot(path='/tmp/f.png')
+    J('select(0,0,false,"row")'); tab('start'); pg.click('#b-del'); pg.wait_for_timeout(80); ok('format follows rows', J("T().st.map(o=>o?Object.keys(o).length:0)"), [2, 2]) if False else ok('format follows rows', J("[0,1,2].map(i=>styleOf(T(),i,0,[])?.bg||'')"), ['y', 'y', '']); pg.keyboard.press('Control+z') if False else J('undo()')
     J('insRows(0,[[null,null,null]])'); ok('format after insert', J("[0,1,2,3,4].map(i=>styleOf(T(),i,0,[])?.bg||'')"), ['', '', 'y', 'y', '']); J('undo()')
     J("select(0,1,false,'col')"); pg.click('#fmt [data-p=i]'); ok('column format', J("[T().cols[1].st.i,styleOf(T(),1,1,[]).b,styleOf(T(),1,1,[]).i]"), [True, True, True])
     # conditional formatting through the dialog
@@ -74,7 +75,7 @@ with sync_playwright() as p:
     J("select(0,0)"); pg.focus('#grid'); pg.keyboard.type('='); pg.wait_for_timeout(100); ok('equals sign starts a formula', [J('T().cols.length'), J('document.activeElement.id')], [4, 'cform'])
     J("addTables([makeTable('f2',['a','b c','d'],[[1,2,'2024-01-01'],[4,0,'2024-03-01'],[null,5,null]])])")
     # editing with the keyboard, undo, column rename
-    pg.click('#b-addF'); pg.fill('#cform', '[a] * 10'); pg.click('[data-a=applyF]'); pg.wait_for_timeout(100); ok('formula column', J('T().rows.map(r=>r[1])'), [10, 40, None])
+    tab('insert'); pg.click('#b-addF'); pg.fill('#cform', '[a] * 10'); pg.click('[data-a=applyF]'); pg.wait_for_timeout(100); ok('formula column', J('T().rows.map(r=>r[1])'), [10, 40, None])
     J("select(0,0)"); pg.focus('#grid'); pg.keyboard.type('7'); pg.keyboard.press('Enter'); ok('typing recalculates', J('T().rows[0]').count(70), 1)
     ok('cursor moved', J('[sel.ar,sel.ac]'), [1, 0]); pg.keyboard.type('abc'); pg.keyboard.press('Enter'); ok('misfit kept as text', rows()[1][0], 'abc'); ok('misfit marked', pg.locator('.c.bad').count(), 1)
     pg.keyboard.press('Control+z'); pg.keyboard.press('Control+z'); ok('undo', [r[0] for r in rows()], [1, 4, None]); pg.keyboard.press('Control+Shift+z'); ok('redo', rows()[0][0], 7)
@@ -83,13 +84,13 @@ with sync_playwright() as p:
     J("addTables([makeTable('v',['k','n'],[['b',2],['a',3],['b',1],[null,9],['c',null]])])")
     pg.locator('.h').nth(1).click(); pg.wait_for_timeout(120); pg.click('[data-a=desc]'); ok('sort, missing last', J('view'), [3, 1, 0, 2, 4]); pg.click('[data-a=noSort]')
     pg.locator('.h').nth(0).click(); pg.wait_for_timeout(120); pg.locator('.val', has_text='b').first.click(); pg.wait_for_timeout(150); ok('value filter', J('view'), [0, 2]); ok('status', '2 of 5 rows' in pg.inner_text('#stat'))
-    J('select(1,0,false,"row")'); pg.click('#b-del'); pg.wait_for_timeout(100); ok('delete visible row', J('T().rows.length'), 4); ok('others untouched', J('T().rows.map(r=>r[1])'), [2, 3, 9, None])
+    J('select(1,0,false,"row")'); tab('start'); pg.click('#b-del'); pg.wait_for_timeout(100); ok('delete visible row', J('T().rows.length'), 4); ok('others untouched', J('T().rows.map(r=>r[1])'), [2, 3, 9, None])
     pg.click('[data-a=clearF]'); pg.fill('#q', 'c'); pg.wait_for_timeout(250); ok('search', J('view.length'), 1); pg.fill('#q', ''); pg.wait_for_timeout(250)
     # clipboard
     J('select(0,0);select(1,1,true)'); pg.focus('#grid'); pg.keyboard.press('Control+c'); ok('copy', J('navigator.clipboard.readText()'), 'b\t2\na\t3'); J('select(3,1)'); pg.keyboard.press('Control+v'); pg.wait_for_timeout(150)
     ok('paste grows table', [J('T().cols.length'), J('T().rows.length'), rows()[4]], [3, 5, [None, 'a', '3']] if False else [J('T().cols.length'), 5, rows()[4]]); ok('paste position', rows()[3][1:], ['b', '2'])
     # grouping
-    J("addTables([makeTable('g',['k','n'],[['b',2],['a',3],['b',4],['a',null]])]);select(0,0)"); pg.click('#b-group'); pg.wait_for_selector('#msl select'); pg.locator('#msl select').nth(1).select_option('mean'); pg.click('[data-a=gGo]'); pg.wait_for_timeout(150); ok('group', rows(), [['a', 2, 3], ['b', 2, 3]])
+    J("addTables([makeTable('g',['k','n'],[['b',2],['a',3],['b',4],['a',null]])]);select(0,0)"); tab('data'); pg.click('#b-group'); pg.wait_for_selector('#msl select'); pg.locator('#msl select').nth(1).select_option('mean'); pg.click('[data-a=gGo]'); pg.wait_for_timeout(150); ok('group', rows(), [['a', 2, 3], ['b', 2, 3]])
     # exports
     J("addTables([makeTable('Ex/port',['t','n','d','z','b'],[['a;\"<&',-1.25,'2024-02-29','2024-01-02T13:45',true],['=1+1\\nx',null,null,null,false]])])")
     def exp(k):
@@ -105,14 +106,14 @@ with sync_playwright() as p:
     ok('r code', J("toR({cols:[{name:'a',type:'number'},{name:'d',type:'date'}]},[[1,'2024-01-01'],[null,null]])"), 'tibble::tibble(\n  `a` = c(1, NA),\n  `d` = as.Date(c("2024-01-01", NA))\n)')
     # hostile content
     evil = '<img src=x onerror=window.pwn=1>'
-    openf(w('e.csv', f'"{evil}","{evil}2"\n"{evil}",1\n')); openf(w('p.json', json.dumps({'app': 'table-editor', 'tables': [{'id': evil, 'name': evil, 'cols': [{'id': evil, 'name': evil, 'type': evil, 'w': evil, 'dec': evil, 'formula': evil, 'unit': evil, 'agg': evil, 'st': {'bg': evil, 'b': 1}, 'cf': [{'op': 'contains', 'a': evil, 'bg': evil}, {'op': evil}]}], 'st': [{evil: {'bg': evil}}], 'fz': evil, 'rows': [[evil], 5], 'sort': 3, 'filters': {evil: {'min': evil, 'text': evil}}}]}))); pg.click('.h'); pg.click('#b-group'); pg.wait_for_timeout(200); ok('no script from data', [J('window.pwn||0'), pg.locator('img').count()], [0, 0]); pg.keyboard.press('Escape')
+    openf(w('e.csv', f'"{evil}","{evil}2"\n"{evil}",1\n')); openf(w('p.json', json.dumps({'app': 'table-editor', 'tables': [{'id': evil, 'name': evil, 'cols': [{'id': evil, 'name': evil, 'type': evil, 'w': evil, 'dec': evil, 'formula': evil, 'unit': evil, 'agg': evil, 'st': {'bg': evil, 'b': 1}, 'cf': [{'op': 'contains', 'a': evil, 'bg': evil}, {'op': evil}]}], 'st': [{evil: {'bg': evil}}], 'fz': evil, 'rows': [[evil], 5], 'sort': 3, 'filters': {evil: {'min': evil, 'text': evil}}}]}))); pg.click('.h'); tab('data'); pg.click('#b-group'); pg.wait_for_timeout(200); ok('no script from data', [J('window.pwn||0'), pg.locator('img').count()], [0, 0]); pg.keyboard.press('Escape')
     openf(w('bad.xlsx', b'PK\x03\x04junk')); ok('damaged file message', 'could not be read' in pg.inner_text('#toast'))
     # persistence and offline start
     J("addTables([makeTable('keep',['a'],[[1]])])"); pg.wait_for_timeout(900); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('restored', J('T().name'), 'keep')
     pg.wait_for_timeout(900); cx.set_offline(True); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('offline start', J('T().name'), 'keep'); cx.set_offline(False)
     # charts
     J("""addTables([makeTable('ch',['Typ','Datum','Jahr','Menge','Druck'],[['A','2024-01-05',2023,10,1],['A','2024-01-20',2024,30,2],['B','2024-02-03',2023,5,3],['B','2024-04-01',2024,null,4],[null,'2024-04-09',2024,-7,9]])])"""); J('newChart()')
-    ok('chart is a sheet', J("[!!C(),T()===undefined,!document.querySelector('#chart').hidden,document.querySelectorAll('.tab').length===S.tables.length+S.charts.length]"), [True] * 4)
+    ok('chart is a sheet', J("[!!C(),T()===undefined,!document.querySelector('#chart').hidden,document.querySelectorAll('.sg').length===S.tables.length]"), [True] * 4)
     st = lambda o: J("o=>{const t=tabOf(C()),i=n=>t.cols.find(c=>c.name===n)?.id;setCh({split:undefined,per:undefined,stack:undefined,sort:undefined,...o,x:i(o.x),ys:(o.ys||[]).map(i),...(o.split?{split:i(o.split)}:{})});const d=chData(C());return d.err||d.cats.map(c=>[c.label,c.v])}", o)
     ok('chart sums', st(dict(kind='col', x='Typ', ys=['Menge'], agg='sum')), [['A', [40]], ['B', [5]], [J("L('empty')"), [-7]]])
     ok('chart months', st(dict(kind='line', x='Datum', ys=['Menge'], agg='mean', per='month')), [['Jan 2024', [20]], ['Feb 2024', [5]], ['Apr 2024', [-7]]])
@@ -140,12 +141,12 @@ with sync_playwright() as p:
     J("A.new();paste('Ort\\tMenge\\tDatum\\n'+Array.from({length:1500},(_,i)=>'O'+i+'\\t'+i+'\\t01.02.2024').join('\\n'))"); ok('paste with headers', J("[T().cols.slice(0,4).map(c=>c.name+':'+c.type),T().cols.length,T().rows.length>=1500,T().rows[1499].slice(0,3),used(T()).rows]"), [['Ort:text', 'Menge:number', 'Datum:date', 'D:text'], 100, True, ['O1499', 1499, '2024-02-01'], 1500])
     J("newChart()"); ok('chart of a sheet', J("[!drawChart(C(),700,400).err,chRows(C()).length,tabOf(C()).cols.length]"), [True, 1500, 3]); J("goSheet(C().table)")
     n, x = exp('proj'); openf(w('sh.json', x)); ok('sheet in the project file', J("(()=>{const t=S.tables.filter(t=>t.sheet).at(-1);return[t.cols.length,t.rows.length>=1500,used(t).rows]})()"), [100, True, 1500])
-    J("A.new();const q=S.tables.length;0"); J("A.group()"); J("document.getElementById('dlg').close()"); J("newChart()"); ok('chart of an empty sheet offers examples', pg.locator('.exg .chm').count(), 8); J("document.getElementById('dlg').close()")
+    J("A.new();const q=S.tables.length;0"); J("A.group()"); J("document.getElementById('dlg').close()"); J("A.chart()"); ok('chart of an empty sheet offers examples', pg.locator('.exg .chm').count(), 8); J("document.getElementById('dlg').close()")
     n0 = J('S.tables.length'); openf(w('zz.csv', 'a,b\n1,2\n')); ok('opening a file replaces the empty sheet', J('S.tables.length'), n0)
     # frozen rows and columns
     J("addTables([makeTable('frz',Array.from({length:30},(_,i)=>'c'+i),Array.from({length:300},(_,r)=>Array.from({length:30},(_,c)=>r*100+c)))])")
-    pg.click('#b-fzM'); pg.click('#pop [data-r="1"][data-c=""]'); ok('first row frozen', [J('[FR,FZ]'), pg.locator('#fzc .c').count() > 3], [[1, 0], True])
-    pg.click('#b-fzM'); pg.click('#pop [data-fz=fr][data-d="1"]'); pg.click('#pop [data-fz=fz][data-d="1"]'); pg.keyboard.press('Escape'); ok('custom freeze', [J('[FR,FZ]'), J('[T().fr,T().fz]')], [[2, 1], [2, 1]])
+    tab('view'); pg.click('#b-fzM'); pg.click('#pop [data-r="1"][data-c=""]'); ok('first row frozen', [J('[FR,FZ]'), pg.locator('#fzc .c').count() > 3], [[1, 0], True])
+    tab('view'); pg.click('#b-fzM'); pg.click('#pop [data-fz=fr][data-d="1"]'); pg.click('#pop [data-fz=fz][data-d="1"]'); pg.keyboard.press('Escape'); ok('custom freeze', [J('[FR,FZ]'), J('[T().fr,T().fz]')], [[2, 1], [2, 1]])
     J("grid.scrollTo(900,4000)"); pg.wait_for_timeout(150); g = pg.locator('#grid').bounding_box()
     ok('frozen rows stay visible', J("(()=>{const h=document.querySelector('#head').getBoundingClientRect(),a=document.querySelector('#fzg .c'),b=a.getBoundingClientRect();const e=document.elementFromPoint(b.left+30,b.top+10);return[Math.abs(b.top-h.bottom)<2,e.textContent]})()"), [True, '0'])
     pg.mouse.click(g['x'] + 80, g['y'] + J('HH') + J('RH') * 1.5); ok('click in a frozen row', J('[sel.ar,sel.ac]'), [1, 0]); pg.keyboard.type('77'); pg.keyboard.press('Enter'); ok('edit in a frozen row', J('T().rows[1][0]'), 77); J('grid.scrollTo(900,4000)'); pg.wait_for_timeout(80)
@@ -164,6 +165,21 @@ with sync_playwright() as p:
     J("A.exs();A.exGo({dataset:{i:2}})"); pg.click('#o-half-1'); ok('picture button', J('C().half'), True); J("(()=>{const i=document.querySelector('#h-bw');i.value=2;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}))})()"); pg.wait_for_timeout(80); ok('slider', [J('C().bw'), pg.inner_text('#v-bw')], [2, '2'])
     k = J("KINDS.map(k=>{setKind(k);const r=drawChart(C(),700,400);return r.err?k+r.err:''}).join('')"); ok('switch through all kinds', k, ''); J("setKind('viol');A.chTab()"); ok('numbers of a violin', J('T().rows.length'), 4)
     ok('settings survive the project file', J("(()=>{A.exs();A.exGo({dataset:{i:6}});const c=C(),t=S.tables.find(t=>t.id===c.table),n=cleanTable(JSON.parse(JSON.stringify(t)));S.tables.push(n);const q=cleanChart(JSON.parse(JSON.stringify({...c,table:t.id,gap:20,lc:'dst',pal:'constructor',bw:99,net:'<x>'})),[n]);S.tables.pop();return[q.gap,q.lc,q.pal,q.bw,q.net,!!q.y2,q.vals]})()"), [20, 'dst', None, None, None, True, True])
+    # function tabs, sheets and their charts, suggestions
+    pg.click('#rt-insert'); ok('function tab', [pg.is_visible('#b-addCol'), pg.locator('#fmt [data-p=b]').count()], [True, 0]); pg.click('#rt-insert'); ok('second tap folds the functions', pg.is_visible('#fmt'), False); pg.click('#rt-start'); ok('and opens them again', pg.is_visible('#fmt [data-p=b]'))
+    ok('every function button works', J("(()=>{const bad=[];for(const k of RT){setTab(k,true);fmtBar();for(const b of document.querySelectorAll('#fmt [data-a]'))if(typeof A[b.dataset.a]!=='function')bad.push(b.dataset.a)}setTab('start',true);A.menu(document.getElementById('b-menu'));for(const b of document.querySelectorAll('#pop [data-a]'))if(typeof A[b.dataset.a]!=='function')bad.push(b.dataset.a);hidePop();return bad.concat(Object.keys(STRINGS).filter(k=>STRINGS[k].length!==2))})()"), [])
+    J("A.delAll();addTables([makeTable('ha',['Typ','Datum','Menge','Druck'],Array.from({length:60},(_,i)=>[['A','B','C'][i%3],'2024-0'+(1+i%6)+'-1'+i%9,i*7%31+i/7,40+i*3%17])),makeTable('hb',['x'],[[1]])])")
+    kinds = lambda: J("sgL.l.map(c=>c.kind+(c.hm||''))")
+    J("select(0,2);select(0,3,true)"); tab('insert'); pg.click('#b-chart'); k = kinds(); ok('two number columns', 'scatter' in k and 'line' not in k and 'sank' not in k); J("document.getElementById('dlg').close();select(0,0);select(0,2,true)"); J('T().cols.splice(0,0)'); pg.click('#b-chart'); k = kinds(); ok('group, date and number', [x in k for x in ('line', 'viol', 'dens')], [True] * 3)
+    J("document.getElementById('dlg').close();select(4,0);select(13,2,true)"); pg.click('#b-chart'); ok('only the marked rows', [J('sgL.l[0].rg'), pg.is_checked('#sgr')], [[[4, 13]], True]); pg.uncheck('#sgr'); ok('all rows again', J('sgL.l[0].rg===undefined')); pg.check('#sgr'); pg.locator('[data-a=sgGo]').first.click()
+    ok('chart of marked rows', [J('chRows(C()).length'), J('T()===undefined')], [10, True]); J("(()=>{const c=C();goSheet(c.table);insRows(0,[[null,null,null,null]]);})()"); ok('marked rows follow inserted rows', J("S.charts.at(-1).rg"), [[5, 14]]); J("select(5,0,false,'row');A.del()"); ok('and deleted rows', J("[S.charts.at(-1).rg,chRows(S.charts.at(-1)).length]"), [[[5, 13]], 9]); J("undo();undo()"); ok('undo restores them', J("S.charts.at(-1).rg"), [[4, 13]])
+    ok('charts stand with their table', J("[...document.querySelectorAll('.sg')].map(g=>[g.querySelectorAll('.tab').length,g.querySelector('.cnt')?.textContent||''])"), [[2, ''], [1, '']]); J("goSheet(S.tables[1].id)"); ok('other groups are folded', J("[...document.querySelectorAll('.sg')].map(g=>[g.querySelectorAll('.tab').length,g.querySelector('.cnt')?.textContent||''])"), [[1, '1'], [1, '']])
+    pg.click('.sg .cnt'); pg.click('.tb.on .tx'); ok('closing a table takes its charts along', J("[S.tables.length,S.charts.length,T().name]"), [1, 0, 'hb']); pg.click('#toast [data-a=undo]'); ok('undo brings both back', J("[S.tables.length,S.charts.length]"), [2, 1])
+    J("goSheet(S.charts[0].id)"); pg.click('.tb.on .tx'); ok('closing a chart returns to its table', J("[S.charts.length,T().name]"), [0, 'ha']); J('undo()'); pg.locator('.sg .tab').first.click(button='right'); pg.click('#pop [data-a=shRen]'); pg.fill('#ren', 'neu'); pg.click('[data-a=renGo]'); ok('rename', J('S.tables[0].name'), 'neu')
+    pg.click('#ov'); ok('overview', [pg.locator('.og').count(), pg.locator('.oi').count()], [2, 1]); pg.locator('.og').nth(1).locator('[data-a=shDel]').click(); ok('delete in the overview', [pg.locator('.og').count(), pg.is_visible('#dlg')], [1, True]); pg.click('[data-a=ovUndo]'); ok('undo in the overview', pg.locator('.og').count(), 2); pg.locator('.oi .chm').click(); ok('open from the overview', J('!!C()&&curTab()'), 'chart')
+    J("A.delAll()"); ok('one empty sheet is left', J("[S.tables.length,S.charts.length,pristine(T()),document.querySelectorAll('.tx').length]"), [1, 0, True, 0]); J('undo()')
+    ok('marked rows in the project file', J("(()=>{const c={...S.charts[0],rg:[[2,3],['x',1],[5,4]]},t=S.tables[0],n=cleanTable(JSON.parse(JSON.stringify(t)));return cleanChart(JSON.parse(JSON.stringify(c)),[n]).rg})()"), [[2, 3]])
+    J("(()=>{const e=examples();for(const[,t]of e){exT.push(t)}window.sug=e.map(([k,t])=>[k,suggest(t,[t.cols[0]],false,null).map(c=>c.kind+(c.hm||''))]);exT.length=0})()"); g = dict(J('sug')); ok('suggestions fit the examples', [g['exSank'][:2], g['exNet'][:2], 'heat' in g['exHeat'], 'heatcor' in g['exCor'], g['exViol'][0], g['exEcdf'][0]], [['sank', 'net'], ['sank', 'net'], True, True, 'viol', 'viol'])
     # gradients, colours per value, symbols
     J("addTables([makeTable('cf',['n','t'],[[0,'x'],[50,'y'],[100,'x'],[null,null]])])")
     css = lambda f, k=0: J("([f,k])=>{const t={...T(),cols:T().cols.map((c,i)=>i===k?{...c,cf:[cleanCf(f)]}:c)};const g=ruleG(t,t.cols[k],k,t.cols[k].cf[0]);return t.rows.map(r=>g(r[k])).map(x=>x?x.css||x.ico:null)}", [f, k])
