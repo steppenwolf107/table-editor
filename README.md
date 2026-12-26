@@ -19,8 +19,9 @@ The interface is available in **German and English** and in light and dark.
 | Edit | Double-click or type. Enter goes down, Tab goes right, Ctrl+D fills down |
 | Column type | Number, text, date, yes/no. Values that do not fit stay as text and are marked red |
 | Sort, filter | Select a column name and use the details on the right. Sorting never changes the stored order |
-| Calculate | Formula column, for example `[Consumption] / [Population] * 1000`. Suggestions and a preview appear while typing, **All functions** opens a searchable directory. Function names work in English and German (`round`, `runden`) |
-| Use another table | `lookup([ID], "Other table", "ID", "Name")` or `sverweis(…)` |
+| Calculate | Formula column, for example `[Consumption] / [Population] * 1000`. Function names, arguments and operators are those of R. Suggestions appear while typing, and the parameter the cursor is in is explained. Columns and signs can be tapped under the formula, so nothing has to be searched on the keyboard. **All functions** opens a searchable directory that also finds German words such as `runden` |
+| Calculate per group | `ave([Consumption], [Region], FUN = sum)` |
+| Use another table | `lookup([ID], "Other table", "ID", "Name")` |
 | Format | Bold, italic, underline, strikethrough, text colour, highlight, alignment, percent, decimals and unit |
 | Conditional formatting | Rules per column: comparisons, duplicates, top and bottom values, average, formula, data bars. **Colour gradients** with 12 palettes or own colours, limits by values, percentiles or fixed numbers with a middle, smooth or in 3, 5 or 7 classes. **One colour per value** for categories, each colour can be changed. **Symbols** with own limits. A rule can colour the whole row. Tap a rule to change it |
 | Empty sheet | Every start offers an empty sheet with 100 columns and 1000 rows. If you come back within 30 minutes, the last sheet stays open. Columns take their type from what you type. It grows when you paste or write near the edge. Files, charts and groups only use the filled part. Texts in the first row above numbers or dates count as headers |
@@ -33,6 +34,14 @@ The interface is available in **German and English** and in light and dark.
 | Continue a series | Pull the corner of a selection down with the mouse. Ctrl+D copies down |
 | Summarise | Group by one or more columns. The visible rows become a new table |
 | Export | CSV, Excel, JSON, project file, or copy as Markdown or R code |
+
+## Formulas and R
+
+- Columns: `[Name]`, `` `Name` `` or just `Name`. Brackets are added when the formula is applied.
+- Operators: `+ - * / ^ %% %/% == != < <= > >= & | ! %in% c(…) %m+%`. Named arguments work, for example `round([A], digits = 1)`.
+- From base R: `sum mean median sd var min max quantile round signif ifelse is.na pmin pmax cumsum ave paste paste0 substr nchar gsub sub grepl format sprintf Sys.Date as.Date` and more. From dplyr, lubridate and stringr: `case_when coalesce between lag lead min_rank n_distinct year month isoweek wday months str_extract str_pad str_squish`. `lookup` is an own function.
+- Different from R: missing values are skipped as with `na.rm = TRUE`, also in `cumsum` and `paste`. `round` rounds 0.5 away from zero. `[date] + months(1)` stays within the month, like `%m+%`. `%in%` and the group functions do not distinguish capitals.
+- Formulas from earlier versions are converted when they are opened. A missing condition in `ifelse` now gives a missing result, as in R. Before, it gave the third value.
 
 ## Reading numbers and dates
 
