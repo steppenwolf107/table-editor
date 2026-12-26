@@ -150,7 +150,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(900); cx.set_offline(True); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('offline start', J('T().name'), 'keep'); cx.set_offline(False)
     # charts
     J("""addTables([makeTable('ch',['Typ','Datum','Jahr','Menge','Druck'],[['A','2024-01-05',2023,10,1],['A','2024-01-20',2024,30,2],['B','2024-02-03',2023,5,3],['B','2024-04-01',2024,null,4],[null,'2024-04-09',2024,-7,9]])])"""); J('newChart()')
-    ok('chart is a sheet', J("[!!C(),T()===undefined,!document.querySelector('#chart').hidden,document.querySelectorAll('.sg').length===S.tables.length]"), [True] * 4)
+    ok('chart is a sheet', J("[!!C(),T().id===C().table,!document.querySelector('#chart').hidden,document.querySelectorAll('.sg').length===S.tables.length]"), [True] * 4)
     st = lambda o: J("o=>{const t=tabOf(C()),i=n=>t.cols.find(c=>c.name===n)?.id;setCh({split:undefined,per:undefined,stack:undefined,sort:undefined,...o,x:i(o.x),ys:(o.ys||[]).map(i),...(o.split?{split:i(o.split)}:{})});const d=chData(C());return d.err||d.cats.map(c=>[c.label,c.v])}", o)
     ok('chart sums', st(dict(kind='col', x='Typ', ys=['Menge'], agg='sum')), [['A', [40]], ['B', [5]], [J("L('empty')"), [-7]]])
     ok('chart months', st(dict(kind='line', x='Datum', ys=['Menge'], agg='mean', per='month')), [['Jan 2024', [20]], ['Feb 2024', [5]], ['Apr 2024', [-7]]])
@@ -209,7 +209,7 @@ with sync_playwright() as p:
     kinds = lambda: J("sgL.l.map(c=>c.kind+(c.hm||''))")
     J("select(0,2);select(0,3,true)"); tab('insert'); pg.click('#b-chart'); k = kinds(); ok('two number columns', 'scatter' in k and 'line' not in k and 'sank' not in k); J("document.getElementById('dlg').close();select(0,0);select(0,2,true)"); J('T().cols.splice(0,0)'); pg.click('#b-chart'); k = kinds(); ok('group, date and number', [x in k for x in ('line', 'viol', 'dens')], [True] * 3)
     J("document.getElementById('dlg').close();select(4,0);select(13,2,true)"); pg.click('#b-chart'); ok('only the marked rows', [J('sgL.l[0].rg'), pg.is_checked('#sgr')], [[[4, 13]], True]); pg.uncheck('#sgr'); ok('all rows again', J('sgL.l[0].rg===undefined')); pg.check('#sgr'); pg.locator('[data-a=sgGo]').first.click()
-    ok('chart of marked rows', [J('chRows(C()).length'), J('T()===undefined')], [10, True]); J("(()=>{const c=C();goSheet(c.table);insRows(0,[[null,null,null,null]]);})()"); ok('marked rows follow inserted rows', J("S.charts.at(-1).rg"), [[5, 14]]); J("select(5,0,false,'row');A.del()"); ok('and deleted rows', J("[S.charts.at(-1).rg,chRows(S.charts.at(-1)).length]"), [[[5, 13]], 9]); J("undo();undo()"); ok('undo restores them', J("S.charts.at(-1).rg"), [[4, 13]])
+    ok('chart of marked rows', [J('chRows(C()).length'), J('T().name')], [10, 'ha']); J("(()=>{const c=C();goSheet(c.table);insRows(0,[[null,null,null,null]]);})()"); ok('marked rows follow inserted rows', J("S.charts.at(-1).rg"), [[5, 14]]); J("select(5,0,false,'row');A.del()"); ok('and deleted rows', J("[S.charts.at(-1).rg,chRows(S.charts.at(-1)).length]"), [[[5, 13]], 9]); J("undo();undo()"); ok('undo restores them', J("S.charts.at(-1).rg"), [[4, 13]])
     ok('charts stand with their table', J("[...document.querySelectorAll('.sg')].map(g=>[g.querySelectorAll('.tab').length])"), [[2], [1]]); J("goSheet(S.tables[1].id)"); ok('nothing moves when another sheet opens', J("[...document.querySelectorAll('.sg')].map(g=>[g.querySelectorAll('.tab').length])"), [[2], [1]])
     pos = lambda: J("[...document.querySelectorAll('#tabs .tab')].map(e=>{const b=e.getBoundingClientRect();return[Math.round(b.x*10),Math.round(b.width*10)]})"); p0 = pos(); same = True
     for i in range(3): pg.locator('#tabs .tab').nth(i).click(); same = same and pos() == p0
@@ -251,6 +251,23 @@ with sync_playwright() as p:
     wb = openpyxl.Workbook(); wb.active.append(['a', 'f']); wb.active.append([1, '=A2*2']); f = io.BytesIO(); wb.save(f); openf(w('noresult.xlsx', f.getvalue()))
     ok('Excel formula without a stored result stays empty', rows(), [[1, None]])
     ok('page errors', [e for e in errs if 'Failed to load' not in e and 'ERR_INTERNET' not in e], [])
+    # a chart with its table next to it
+    J("(()=>{A.delAll();addTables([makeTable('sp',['Ort','Art','Jahr','Menge','Rest'],Array.from({length:12},(_,i)=>['O'+i,['See','Quelle'][i%2],2020+i%3,10+i,i]))]);const t=T(),id=i=>t.cols[i].id;S={...S,charts:[{id:'s1',name:'',table:t.id,kind:'col',x:id(2),ys:[id(3)],agg:'sum',split:id(1)},{id:'s2',name:'',table:t.id,kind:'line',x:id(2),ys:[id(3),id(4)],agg:'sum'},{id:'s3',name:'',table:t.id,kind:'pie',x:id(1),ys:[id(3)],agg:'sum'}]};goSheet('s1')})()"); pg.wait_for_timeout(100)
+    vis = lambda: J("[!$('grid').hidden,!$('chart').hidden,!$('dvd').hidden]"); ok('table next to the chart', vis(), [True] * 3)
+    ok('they do not overlap', J("$('grid').getBoundingClientRect().right<=$('chart').getBoundingClientRect().left"))
+    ref = lambda k: J("k=>{const r=refs().cols.get(k);return r?[r.role,...T().rows.slice(0,2).map(x=>r.f(x))]:null}", k)
+    ok('rows have the colour of their series', [ref(0), ref(1), ref(3)], [None, ['rS', '#f47230', '#257de0'], ['rY', '#f47230', '#257de0']])
+    ok('same colours in the chart', J("(()=>{const r=drawChart(C(),700,400);return[r.d.ser.map(s=>s.name),r.svg.indexOf('#257de0')<r.svg.indexOf('#f47230')]})()"), [['Quelle', 'See'], True])
+    J("goSheet('s2')"); ok('every value column has its colour', [ref(3)[1], ref(4)[1], ref(2)[0]], ['#257de0', '#f47230', 'rX']); J("goSheet('s3')"); ok('parts of a ring', ref(1)[1] != ref(1)[2])
+    kinds = J("KINDS.map(k=>{setKind(k);const e=drawChart(C(),700,400).err,r=refs();return[k,!!e||r.cols.size>0&&[...r.cols.values()].every(q=>q.cs.every(c=>/^#[0-9a-f]{6}$/i.test(c)))]}).filter(x=>!x[1])"); ok('colours for every kind', kinds, []); J("while(C().kind!=='pie')undo()")
+    J("goSheet('s1');select(0,3)"); a = J('drawChart(C(),700,400).svg'); J("setCells([[0,3,500]])"); ok('editing beside the chart changes it', [J('C().id'), J('drawChart(C(),700,400).svg') != a], ['s1', True]); J('undo()')
+    n = J('S.charts.length'); J("$('grid').focus();setTab('start',true)"); pg.click('#b-del'); ok('delete acts on the table', [J('S.charts.length') - n, J('T().rows.length')], [0, 11]); J('undo()')
+    pg.click('#panel [data-a=pCol]'); ok('column details beside the chart', J("!!$('ctype')&&C().id"), 's1'); pg.click('#panel [data-a=pCh]'); ok('back to the chart settings', J("!!$('h-x')"))
+    g = pg.locator('#dvd').bounding_box(); w0 = J('grid.offsetWidth'); pg.mouse.move(g['x'] + 4, g['y'] + 100); pg.mouse.down(); pg.mouse.move(g['x'] + 84, g['y'] + 100); pg.mouse.up(); ok('divider moves', abs(J('grid.offsetWidth') - w0 - 80) < 3)
+    J("setTab('chart',true)"); pg.click('#b-beside'); ok('table can be hidden', [vis(), J('T()===undefined')], [[False, True, False], True]); pg.click('#b-beside'); ok('and shown again', vis(), [True] * 3)
+    pg.set_viewport_size({'width': 390, 'height': 780}); pg.wait_for_timeout(150); ok('phone shows the chart only', vis(), [False, True, False])
+    ok('tabs over the whole width', J("['rts','tabs'].map(i=>$(i).getBoundingClientRect()).every(r=>r.left<12&&r.right>innerWidth-12)")); ok('function tabs fit', J("$('rts').scrollWidth<=$('rts').clientWidth+1"))
+    pg.set_viewport_size({'width': 1194, 'height': 780}); pg.wait_for_timeout(150); ok('turning back shows both', vis(), [True] * 3)
     # screens
     if os.environ.get('SHOTS'):
         d = os.environ['SHOTS']
