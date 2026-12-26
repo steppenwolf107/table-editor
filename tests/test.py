@@ -266,8 +266,12 @@ with sync_playwright() as p:
     g = pg.locator('#dvd').bounding_box(); w0 = J('grid.offsetWidth'); pg.mouse.move(g['x'] + 4, g['y'] + 100); pg.mouse.down(); pg.mouse.move(g['x'] + 84, g['y'] + 100); pg.mouse.up(); ok('divider moves', abs(J('grid.offsetWidth') - w0 - 80) < 3)
     J("setTab('chart',true)"); pg.click('#b-beside'); ok('table can be hidden', [vis(), J('T()===undefined')], [[False, True, False], True]); pg.click('#b-beside'); ok('and shown again', vis(), [True] * 3)
     pg.set_viewport_size({'width': 390, 'height': 780}); pg.wait_for_timeout(150); ok('phone shows the chart only', vis(), [False, True, False])
-    ok('sheet tabs over the whole width', J("(r=>r.left<12&&r.right>innerWidth-12)($('tabs').getBoundingClientRect())")); ok('one row with app button, tabs, save and more', J("[...document.querySelectorAll('#bar>*')].filter(e=>e.getBoundingClientRect().width).map(e=>e.id).join()+$('bar').offsetHeight"), 'apps,rts,b-save,b-menu53'); ok('function tabs fit', J("$('rts').scrollWidth<=$('rts').clientWidth+1"))
+    ok('sheet tabs over the whole width', J("(r=>r.left<70&&r.right>innerWidth-12)($('tabs').getBoundingClientRect())")); ok('one row with app button, tabs, save and more', J("[...document.querySelectorAll('#bar>*')].filter(e=>e.getBoundingClientRect().width).map(e=>e.id).join()+$('bar').offsetHeight"), 'apps,rts,b-save,b-menu53'); ok('function tabs fit', J("$('rts').scrollWidth<=$('rts').clientWidth+1"))
     pg.set_viewport_size({'width': 1194, 'height': 780}); pg.wait_for_timeout(150); ok('turning back shows both', vis(), [True] * 3)
+    for w1, h1 in [(390, 780), (834, 1150), (1194, 780), (1920, 1000)]:
+        pg.set_viewport_size({'width': w1, 'height': h1}); pg.wait_for_timeout(150); J("goSheet(S.tables[0].id)"); f0 = J("$('foot').offsetHeight"); t0 = J("[...document.querySelectorAll('.tab')].map(x=>x.offsetWidth)"); J("select(0,2);select(3,3,true)")
+        ok(f'sheets in one row {w1}', [f0 < 56, J("$('foot').offsetHeight") == f0, J("[...document.querySelectorAll('.tab')].map(x=>x.offsetWidth)") == t0, J("(()=>{const r=$('stat').getBoundingClientRect();return r.width>60&&r.right<=innerWidth&&r.left>=0})()")], [True] * 4)
+    pg.set_viewport_size({'width': 1194, 'height': 780})
     # screens
     if os.environ.get('SHOTS'):
         d = os.environ['SHOTS']

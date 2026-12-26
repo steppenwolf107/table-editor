@@ -195,8 +195,11 @@ dialog::backdrop{background:rgba(10,14,18,.4)}dialog h2{font-size:1.15rem;margin
 .sg{display:flex;align-items:center;gap:3px;flex:none;padding:3px;border-radius:11px;background:var(--chrome);box-shadow:0 0 0 1px var(--line)}.sg.on{box-shadow:0 0 0 2px light-dark(#8b96a1,#76828e)}
 .sg .tab{display:flex;align-items:center;gap:6px;height:32px;margin:0;border:0;padding:0 10px;border-radius:8px;cursor:pointer;max-width:var(--tt,12rem);font-weight:500;flex:none}.sg .tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sg .tab svg{width:17px;height:17px;flex:none;margin:0}
 .tab.tt{background:var(--tb);color:var(--tf)}.tab.tc{background:var(--cb);color:var(--cf)}.sg .tab.tc{max-width:var(--ct,9.5rem)}.tab.tt[aria-selected=true]{background:var(--ta);color:var(--on);font-weight:500}.tab.tc[aria-selected=true]{background:var(--ca);color:var(--on);font-weight:500}
-/* Two rows when the names need the width: buttons and numbers above, all sheets below */
-#foot.tw{flex-wrap:wrap}#foot.tw #tabs{order:3;flex:1 0 100%;padding:2px 12px 6px}#foot.tw #stat{flex:1 1 0;max-width:none;overflow-x:auto;scrollbar-width:none}#foot.tw #stat>:first-child{margin-left:auto}#foot.tw #tdel::after{display:none}
+/* One row. Row numbers and sums stand on the right. On narrow screens they float above the row, and only while cells are marked or a filter is on. */
+#foot{position:relative}#tabs{padding-left:12px}
+@media (max-width:1280px){#foot #stat:not(.idle){position:absolute;z-index:4;right:8px;bottom:calc(100% + 8px);max-width:calc(100% - 16px);min-height:38px;overflow-x:auto;scrollbar-width:none;background:var(--chrome);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}}
+@media (max-width:820px){#foot #tnew,#foot #tdel,#foot #stat.idle{display:none}#foot #tabs{padding:5px 10px 5px 6px}}
+@media (max-width:480px){#foot #stat{gap:4px 9px;font-size:.93rem}}
 #tabs.sm .tc{width:36px;padding:0;justify-content:center}#tabs.sm .tc span{display:none}@media (pointer:coarse){.sg .tab{height:36px}#tabs.sm .tc{width:42px}}@media (hover:hover){.sg .tab:not([aria-selected=true]):hover{filter:brightness(.95)}}.sg .tab:focus-visible{outline-offset:-3px}
 #pop.mi button{gap:11px}#pop.mi svg{width:18px;height:18px;color:var(--muted)}#pop button:disabled{opacity:.4}
 #dlg.ovd{width:min(94vw,62rem);max-width:none;height:min(88dvh,52rem);max-height:none}#dlg.ovd[open]{display:flex;flex-direction:column}.ovh{display:flex;align-items:center;justify-content:space-between}.ovh h2{margin:0}.ovl{overflow-y:auto;flex:1;min-height:0;margin:8px -4px;padding:0 4px}.ove{align-items:center}
@@ -1685,11 +1688,11 @@ function sheetBar(){
   if(w.h!==o){w.innerHTML=w.h=o;sbFit()}
   $('ovn').textContent=S.tables.length+(S.charts||[]).length;const lb=(id,l)=>{$(id).title=l;$(id).setAttribute('aria-label',l)},a=sheetOf(act);lb('ov',L('over'));lb('tnew',L('new'));lb('tdel',a?L('shDel',isTab(a)?a.name:chName(a)):L('shDelM'));$('tdel').disabled=!a||single();$('tdel').dataset.v=act||'';
   w.scrollLeft=x;const e=w.querySelector('[aria-selected=true]');if(e&&sheetBar.a!==act){sheetBar.a=act;const b=w.getBoundingClientRect(),q=e.getBoundingClientRect();if(q.left<b.left)w.scrollLeft+=q.left-b.left-14;else if(q.right>b.right)w.scrollLeft+=q.right-b.right+14}}
-/* Uses the whole width: names stay complete as long as they fit, then the longest are cut first, then charts turn into symbols. When one row is too short, the tabs get a row of their own if the screen is high enough. */
+/* Uses the whole width: names stay complete as long as they fit, then the longest are cut first, then charts turn into symbols. The width kept free for the numbers is fixed, so marking cells never changes the tabs. */
 function sbFit(){
-  const w=$('tabs'),e=$('foot'),f=e.clientWidth,H=innerHeight,max=w.style;if(!w.lastElementChild)return;w.classList.remove('sm');for(const k of['--tt','--ct'])max.setProperty(k,'22rem');
-  const tt=[],ct=[];for(const b of w.querySelectorAll('.tab'))(b.classList.contains('tc')?ct:tt).push(b.getBoundingClientRect().width);const all=a=>a.reduce((x,y)=>x+y,0),R=w.lastElementChild.getBoundingClientRect().right-w.firstElementChild.getBoundingClientRect().left,rest=R-all(tt)-all(ct),ctl=$('ov').offsetWidth+$('tnew').offsetWidth+$('tdel').offsetWidth+30,one=f-ctl-(f>820?310:160);
-  const two=R>one&&(H>=700||f<=820&&H>=500);e.classList.toggle('tw',two);const av=(two?f-26:one)-rest-1;if(all(tt)+all(ct)<=av)return;
+  const w=$('tabs'),f=$('foot').clientWidth,max=w.style;if(!w.lastElementChild)return;w.classList.remove('sm');for(const k of['--tt','--ct'])max.setProperty(k,'22rem');
+  const tt=[],ct=[];for(const b of w.querySelectorAll('.tab'))(b.classList.contains('tc')?ct:tt).push(b.getBoundingClientRect().width);const all=a=>a.reduce((x,y)=>x+y,0),R=w.lastElementChild.getBoundingClientRect().right-w.firstElementChild.getBoundingClientRect().left,rest=R-all(tt)-all(ct),av=f-$('ov').offsetWidth-$('tnew').offsetWidth-$('tdel').offsetWidth-(f>820?140:18)-rest-1;
+  if(all(tt)+all(ct)<=av)return;
   const cap=(a,av,lo)=>{let p=lo,q=320;while(q-p>.5){const m=(p+q)/2;all(a.map(x=>Math.min(x,m)))<=av?p=m:q=m}return Math.floor(p)+'px'},fits=c=>all([...tt,...ct].map(x=>Math.min(x,c)))<=av;
   if(fits(120)){const c=cap([...tt,...ct],av,120);max.setProperty('--tt',c);max.setProperty('--ct',c)}else{w.classList.add('sm');max.setProperty('--tt',cap(tt,av-ct.length*(coarse.matches?42:36),104))}}
 new ResizeObserver(()=>{const f=$('foot').clientWidth;if(f!==sbW){sbW=f;sbFit()}}).observe($('foot'));addEventListener('resize',sbFit);
@@ -1847,10 +1850,10 @@ function bar(){
 }
 function buttons(){const t=T(),b=$('b-save');if(b)b.disabled=!t&&!C();if($('q'))$('q').disabled=!t;$('b-find').disabled=!t;fmtBar()}
 function stat(){
-  const t=T();if(!t){const c=C(),u=c&&tabOf(c);$('stat').innerHTML=u?`<span>${h(u.name)}: ${L('rows',fi(chRows(c).length))}</span>`:'';return}const s=R(),n=(s.r1-s.r0+1)*(s.c1-s.c0+1);let o='';
+  const t=T();if(!t){const c=C(),u=c&&tabOf(c);$('stat').className='idle';$('stat').innerHTML=u?`<span>${L('rows',fi(chRows(c).length))}</span>`:'';return}const s=R(),n=(s.r1-s.r0+1)*(s.c1-s.c0+1);let o='';
   if(n>1&&n<=2e6&&view.length){let c=0,k=0,su=0,mi=Infinity,ma=-Infinity;for(let r=s.r0;r<=s.r1;r++){const w=t.rows[view[r]];for(let j=s.c0;j<=s.c1;j++){const v=w[j];if(v===null)continue;c++;if(typeof v==='number'){k++;su+=v;if(v<mi)mi=v;if(v>ma)ma=v}}}
     o=`<span>${L('count')} <b>${fi(c)}</b></span>`+(k?`<span>${L('sum')} <b>${nice(su)}</b></span><span>${L('mean')} <b>${nice(su/k)}</b></span><span>Min <b>${nice(mi)}</b></span><span>Max <b>${nice(ma)}</b></span>`:'')}
-  const part=t.q||Object.keys(t.filters).length,us=t.sheet&&used(t).cols.length?used(t):null; $('stat').innerHTML=(!part&&o?'':(part?`<button data-a="clearF">${L('clearF')}</button><span>${L('rowsOf',fi(view.length),fi(t.rows.length))}</span>`:`<span>${L('rows',fi(us?us.rows-us.hdr:t.rows.length))}</span>`)+`<span class="nc">${L('cols',us?us.cols.length:t.cols.length)}</span>`)+o;
+  const part=t.q||Object.keys(t.filters).length,us=t.sheet&&used(t).cols.length?used(t):null; const nr=fi(us?us.rows-us.hdr:t.rows.length),nc=L('cols',us?us.cols.length:t.cols.length);$('stat').className=part||o?'':'idle';$('stat').title=part||o||pristine(t)?'':L('rows',nr)+', '+nc;$('stat').innerHTML=(part?`<button data-a="clearF">${L('clearF')}</button><span>${L('rowsOf',fi(view.length),fi(t.rows.length))}</span>`:o||pristine(t)?'':`<span>${L('rows',nr)}</span>`)+o;
 }
 function renderAll(){
   const t=T(),c=C();if(!!c!==$('app').classList.contains('ch')){$('app').classList.toggle('ch',!!c);$('panel').hidden=c?!chP:innerWidth<=820||store.get('panel')==='0'}fmtBar();layout();$('hint').hidden=!!t||!!c;grid.hidden=!t;const sp=!!t&&!!c;$('dvd').hidden=!sp;$('dvd').setAttribute('aria-label',L('splW'));$('stage').classList.toggle('sp',sp);if(sp)layout();if(c?.id!==renderAll.id){renderAll.id=c?.id;chTab='ch';if(sp)showRefs()}if(!t&&!c)$('hint').innerHTML=`<strong>${L('start')}</strong><p>${L('startP')}</p><div class="acts"><button class="btn main" data-a="open">${L('open')}</button>${btn('new','',L('emptyT'))}${btn('paste','',L('paste'))}${btn('exs','book',L('exs'))}</div>`;
