@@ -266,7 +266,7 @@ with sync_playwright() as p:
     g = pg.locator('#dvd').bounding_box(); w0 = J('grid.offsetWidth'); pg.mouse.move(g['x'] + 4, g['y'] + 100); pg.mouse.down(); pg.mouse.move(g['x'] + 84, g['y'] + 100); pg.mouse.up(); ok('divider moves', abs(J('grid.offsetWidth') - w0 - 80) < 3)
     J("setTab('chart',true)"); pg.click('#b-beside'); ok('table can be hidden', [vis(), J('T()===undefined')], [[False, True, False], True]); pg.click('#b-beside'); ok('and shown again', vis(), [True] * 3)
     pg.set_viewport_size({'width': 390, 'height': 780}); pg.wait_for_timeout(150); ok('phone shows the chart only', vis(), [False, True, False])
-    ok('tabs over the whole width', J("['rts','tabs'].map(i=>$(i).getBoundingClientRect()).every(r=>r.left<12&&r.right>innerWidth-12)")); ok('function tabs fit', J("$('rts').scrollWidth<=$('rts').clientWidth+1"))
+    ok('sheet tabs over the whole width', J("(r=>r.left<12&&r.right>innerWidth-12)($('tabs').getBoundingClientRect())")); ok('one row with app button, tabs, save and more', J("[...document.querySelectorAll('#bar>*')].filter(e=>e.getBoundingClientRect().width).map(e=>e.id).join()+$('bar').offsetHeight"), 'apps,rts,b-save,b-menu53'); ok('function tabs fit', J("$('rts').scrollWidth<=$('rts').clientWidth+1"))
     pg.set_viewport_size({'width': 1194, 'height': 780}); pg.wait_for_timeout(150); ok('turning back shows both', vis(), [True] * 3)
     # screens
     if os.environ.get('SHOTS'):
