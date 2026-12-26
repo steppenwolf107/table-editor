@@ -248,6 +248,8 @@ with sync_playwright() as p:
     J('select(0,1)'); print('     sort 100k: %d ms, edit: %d ms, draw: %d ms' % tuple(J("[()=>A.asc(),()=>setCells([[5,1,'x']]),draw].map(f=>{const t=performance.now();f();return Math.round(performance.now()-t)})")))
     print('     chart of 100k rows: %d ms' % J("(()=>{const t=performance.now();newChart();return performance.now()-t})()")); J('goSheet(C().table)')
     J('move(1e9,0)'); pg.wait_for_timeout(200); ok('last row visible', J("document.querySelector('#gut .on')!==null"))
+    wb = openpyxl.Workbook(); wb.active.append(['a', 'f']); wb.active.append([1, '=A2*2']); f = io.BytesIO(); wb.save(f); openf(w('noresult.xlsx', f.getvalue()))
+    ok('Excel formula without a stored result stays empty', rows(), [[1, None]])
     ok('page errors', [e for e in errs if 'Failed to load' not in e and 'ERR_INTERNET' not in e], [])
     # screens
     if os.environ.get('SHOTS'):
