@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+r7l441segdNeIFbFeJsn1PpPzROEPsGOmBCKGfXLIk=' 'sha256-d0XT6v1RfeOo9A3YHNYfigHm0jZ/ZXUaHlYPmwi/zbk='; script-src-attr 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Table Editor</title>
 <meta name="description" content="Edit, check and summarise tabular data. Runs entirely in the browser.">
@@ -263,7 +264,7 @@ start:['Open a table','Tabelle öffnen'],startP:['Drop a CSV, Excel or JSON file
 exp:['Save or export','Speichern oder exportieren'],vis:['Only visible rows, in the current order','Nur sichtbare Zeilen in aktueller Reihenfolge'],thisT:['This table','Diese Tabelle'],allT:['All tables','Alle Tabellen'],clip:['Copy to clipboard','In die Zwischenablage kopieren'],
 csv1:['CSV with semicolon','CSV mit Semikolon'],csv1s:['opens directly in Swiss Excel','öffnet direkt im Schweizer Excel'],csv2:['CSV with comma','CSV mit Komma'],csv2s:['for R, Python and QGIS','für R, Python und QGIS'],json:['JSON','JSON'],jsons:['one object per row','ein Objekt pro Zeile'],xlsx:['Excel (.xlsx)','Excel (.xlsx)'],xlsxs:['formulas as values','Formeln als Werte'],proj:['Project file','Projektdatei'],projs:['keeps formulas, filters and formats','behält Formeln, Filter und Formate'],md:['Markdown table','Markdown-Tabelle'],rcode:['R code (tibble)','R-Code (tibble)'],tsv:['For Excel','Für Excel'],
 copied:['Copied','Kopiert'],noCopy:['The browser did not allow copying','Der Browser hat das Kopieren nicht erlaubt'],noPaste:['The browser did not allow pasting here. Use Ctrl+V or Cmd+V.','Der Browser hat das Einfügen hier nicht erlaubt. Nimm Ctrl+V oder Cmd+V.'],saved:['{0} saved','{0} gespeichert'],noSave:['The file was not saved','Die Datei wurde nicht gespeichert'],
-badFile:['{0} could not be read: {1}','{0} konnte nicht gelesen werden: {1}'],eEmpty:['no table found','keine Tabelle gefunden'],eOld:['old .xls format, please save it as .xlsx','altes .xls-Format, bitte als .xlsx speichern'],eZip:['damaged or protected file','beschädigte oder geschützte Datei'],eJson:['not valid JSON','kein gültiges JSON'],opened:['{0} opened','{0} geöffnet'],
+badFile:['{0} could not be read: {1}','{0} konnte nicht gelesen werden: {1}'],eEmpty:['no table found','keine Tabelle gefunden'],eOld:['old .xls format, please save it as .xlsx','altes .xls-Format, bitte als .xlsx speichern'],eBig:['too large','zu gross'],eZip:['damaged or protected file','beschädigte oder geschützte Datei'],eJson:['not valid JSON','kein gültiges JSON'],opened:['{0} opened','{0} geöffnet'],
 gBy:['Group by','Gruppieren nach'],gCalc:['Calculate','Berechnen'],gAdd:['Add calculation','Berechnung hinzufügen'],gGo:['Create table','Tabelle erstellen'],gNone:['Choose at least one column to group by.','Wähle mindestens eine Spalte zum Gruppieren.'],gT:['{0} by {1}','{0} nach {1}'],n:['Rows','Zeilen'],
 chart:['Chart','Diagramm'],charts:['Charts','Diagramme'],chNew:['New chart','Neues Diagramm'],chHelp:['A chart becomes a sheet of its own, next to the tables at the bottom. It follows the data and the filters.','Ein Diagramm wird ein eigenes Blatt unten neben den Tabellen. Es folgt den Daten und den Filtern.'],
 k_col:['Columns','Säulen'],k_bar:['Bars','Balken'],k_line:['Line','Linie'],k_area:['Area','Fläche'],k_scatter:['Scatter','Punkte'],k_pie:['Ring','Ring'],k_hist:['Histogram','Histogramm'],k_box:['Box plot','Boxplot'],
@@ -941,10 +942,13 @@ function cleanTable(o,old){
   const t={id:uid(),name:String(o.name||L('table')).slice(0,60),cols,rows,sort:(Array.isArray(o.sort)?o.sort:[]).filter(s=>ids.has(s?.id)).map(s=>({id:ids.get(s.id),d:s.d<0?-1:1})),filters,q:''}; if(Number.isInteger(o.fz)&&o.fz>0)t.fz=o.fz; if(Number.isInteger(o.fr)&&o.fr>0)t.fr=Math.min(50,o.fr); if(o.sheet===true){t.sheet=true;t.cols.forEach((c,i)=>{const a=o.cols[i]?.auto;if(typeof a==='string'&&a)c.auto=a.slice(0,20)});pad(t)} if(Array.isArray(o.st))t.st=rows.map((_,i)=>{const z=o.st[i];if(!z||typeof z!=='object')return undefined;const q={};for(const[k,v]of Object.entries(z)){const s=cleanSt(v);if(s&&ids.has(k))q[ids.get(k)]=s}return Object.keys(q).length?q:undefined}); if(old)t.cols=migrate(t).cols; look=S.tables; recalc(t); IDS.set(t,{id:String(o.id),cols:ids}); return t;
 }
 async function pump(b,s){return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(s)).arrayBuffer())}
+// Counts while unpacking: a small file can hold many gigabytes and freeze the device.
+async function inflate(b,left){const r=new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(),a=[];for(;;){const{done,value}=await r.read();if(done)break;if((left.n-=value.length)<0){r.cancel().catch(()=>{});throw L('eBig')}a.push(value)}return new Uint8Array(await new Blob(a).arrayBuffer())}
 async function unzip(buf){
+  const left={n:6e8};
   const d=new DataView(buf),u=new Uint8Array(buf);let e=u.length-22;while(e>=0&&d.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw L('eZip');
   const files={};let p=d.getUint32(e+16,true);for(let n=d.getUint16(e+10,true);n--;){if(d.getUint32(p,true)!==0x02014b50)break;const m=d.getUint16(p+10,true),cs=d.getUint32(p+20,true),nl=d.getUint16(p+28,true),o=d.getUint32(p+42,true),nm=new TextDecoder().decode(u.subarray(p+46,p+46+nl));files[nm]={m,cs,o};p+=46+nl+d.getUint16(p+30,true)+d.getUint16(p+32,true)}
-  return async n=>{const f=files[n];if(!f)return null;const s=f.o+30+d.getUint16(f.o+26,true)+d.getUint16(f.o+28,true),b=u.subarray(s,s+f.cs);const x=new TextDecoder().decode(f.m?await pump(b,new DecompressionStream('deflate-raw')):b);return new DOMParser().parseFromString(x,'application/xml')};
+  return async n=>{const f=files[n];if(!f)return null;const s=f.o+30+d.getUint16(f.o+26,true)+d.getUint16(f.o+28,true),b=u.subarray(s,s+f.cs);const x=new TextDecoder().decode(f.m?await inflate(b,left):b);return new DOMParser().parseFromString(x,'application/xml')};
 }
 const els=(n,t)=>n?[...n.getElementsByTagNameNS('*',t)]:[];
 async function fromXLSX(buf,name){
