@@ -14,7 +14,7 @@ The interface is available in **German and English** and in light and dark.
 | Goal | How |
 |---|---|
 | Find a function | The functions are grouped in tabs as in Feder: **Start** (clipboard, format), **Insert**, **Data** (sort, filter, group), **View** (freeze, details) and, on a chart, **Chart**. A second tap on the open tab folds the functions away. **…** holds appearance and language |
-| Keep order | At the bottom each table stands together with its charts. Only the group in use is open, the others show the number of charts. On phones only the group in use is visible. The button at the far left opens **All sheets** with previews, to open, rename or delete. The **×** on a tab deletes a sheet, a table takes its charts along, **Undo** brings them back. Right-click or press and hold a tab for more |
+| Keep order | At the bottom each table stands together with its charts. Tables are green, charts are amber. Every group always shows all its sheets, so nothing moves when one is opened. If the names do not fit, the charts turn into symbols. The button at the far left opens **All sheets** with previews, to open, rename or delete. The bin next to it deletes the open sheet, a table takes its charts along, **Undo** brings them back. Right-click or press and hold a tab for more |
 | Open data | CSV, TSV, Excel (.xlsx), JSON, GeoJSON attributes or a project file. Separator, encoding and column types are detected. Cells copied from Excel can be pasted |
 | Edit | Double-click or type. Enter goes down, Tab goes right, Ctrl+D fills down |
 | Column type | Number, text, date, yes/no. Values that do not fit stay as text and are marked red |
