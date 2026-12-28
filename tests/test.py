@@ -1,5 +1,5 @@
 """Browser tests for Table Editor. Needs: pip install playwright openpyxl"""
-import os, io, json, tempfile, datetime, threading, functools, time
+import os, io, json, zipfile, tempfile, datetime, threading, functools, time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 import openpyxl
@@ -144,6 +144,11 @@ with sync_playwright() as p:
     # hostile content
     evil = '<img src=x onerror=window.pwn=1>'
     openf(w('e.csv', f'"{evil}","{evil}2"\n"{evil}",1\n')); openf(w('p.json', json.dumps({'app': 'table-editor', 'tables': [{'id': evil, 'name': evil, 'cols': [{'id': evil, 'name': evil, 'type': evil, 'w': evil, 'dec': evil, 'formula': evil, 'unit': evil, 'agg': evil, 'st': {'bg': evil, 'b': 1}, 'cf': [{'op': 'contains', 'a': evil, 'bg': evil}, {'op': evil}]}], 'st': [{evil: {'bg': evil}}], 'fz': evil, 'rows': [[evil], 5], 'sort': 3, 'filters': {evil: {'min': evil, 'text': evil}}}]}))); pg.click('.h'); tab('data'); pg.click('#b-group'); pg.wait_for_timeout(200); ok('no script from data', [J('window.pwn||0'), pg.locator('img').count()], [0, 0]); pg.keyboard.press('Escape')
+    q = io.BytesIO(); z = zipfile.ZipFile(q, 'w')
+    z.writestr('xl/workbook.xml', '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="odd" r:id="r1"/></sheets></workbook>'); z.writestr('xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>')
+    z.writestr('xl/styles.xml', '<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>')
+    z.writestr('xl/worksheets/sheet1.xml', '<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>n</t></is></c><c r="ZZZZZZ1"><v>1</v></c></row>' + ''.join(f'<row><c r="A{i}" s="1"><v>{v}</v></c></row>' for i, v in enumerate([20261228, 4100000000], 2)) + '</sheetData></worksheet>'); z.close()
+    openf(w('odd.xlsx', q.getvalue())); ok('xlsx with impossible dates and columns opens', [types(), rows()], [['number'], [[20261228], [4100000000]]])
     openf(w('bad.xlsx', b'PK\x03\x04junk')); ok('damaged file message', 'could not be read' in pg.inner_text('#toast'))
     # persistence and offline start
     J("addTables([makeTable('keep',['a'],[[1]])])"); pg.wait_for_timeout(900); pg.reload(); pg.wait_for_selector('body[data-ready]'); ok('restored', J('T().name'), 'keep')
