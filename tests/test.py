@@ -37,6 +37,8 @@ with sync_playwright() as p:
     # what goes into a file comes back the same
     wb = openpyxl.Workbook(); s = wb.active; s.append(['Time', 'Length', 'Num']); s.append([datetime.time(13, 45), datetime.timedelta(hours=25, minutes=30), .5]); s.append([datetime.time(0, 0), datetime.timedelta(minutes=90), 2]); q = io.BytesIO(); wb.save(q)
     openf(w('time.xlsx', q.getvalue())); ok('xlsx times', rows(), [['13:45', '25:30', .5], ['00:00', '01:30', 2]])
+    wb = openpyxl.Workbook(); s = wb.active; s.append(['a', 'b', 'c']); s.append([.5, 12.5, .25]); s['A2'].number_format = '#,##0.00 CHF'; s['B2'].number_format = 'CHF #,##0.00'; s['C2'].number_format = 'h:mm:ss.00'; q = io.BytesIO(); wb.save(q)
+    openf(w('chf.xlsx', q.getvalue())); ok('xlsx amounts in CHF are no times', rows(), [[.5, 12.5, '06:00']])
     back = lambda t: J("async x=>{const t=makeTable(...x.a);if(x.unit)t.cols[1].unit=x.unit;const [r]=await fromXLSX(await(await toXLSX([{t,rows:t.rows}])).arrayBuffer(),'n');return [r.cols.map(c=>c.name),r.cols.map(c=>!!c.pct),r.rows]}", t)
     ok('xlsx year headers', back({'a': ['t', ['2020', '2021'], [[1, 2], [3, 4]]]}), [['2020', '2021'], [False, False], [[1, 2], [3, 4]]])
     ok('xlsx unit with percent sign', back({'a': ['t', ['a', 'b'], [['x', 5]]], 'unit': '% vol'}), [['a', 'b'], [False, False], [['x', 5]]])
@@ -45,6 +47,7 @@ with sync_playwright() as p:
     ok('json keeps the column order', J("()=>{const s=toJSON(makeTable('t',['Name','2020','2019'],[['a',1,2]]),[['a',1,2]]),[t]=fromJSON('n',s);return [t.cols.map(c=>c.name),t.rows,JSON.parse(s)]}"), [['Name', '2020', '2019'], [['a', 1, 2]], [{'Name': 'a', '2020': 1, '2019': 2}]])
     ok('geojson with one feature', J("()=>fromJSON('n','{\"type\":\"Feature\",\"properties\":{\"a\":1}}')[0].rows"), [[1]])
     ok('R code without rows', J("()=>toR(makeTable('t',['d','n'],[],['date','number']),[])"), 'tibble::tibble(\n  `d` = as.Date(character()),\n  `n` = numeric()\n)')
+    ok('chart picture with odd characters', J("async()=>{const t=makeTable('odd',['a','b'],[['A'+String.fromCharCode(11),1],['B'+String.fromCharCode(0xd83d),2]]);addTables([t]);const n=S.tables.length,q=S.tables.find(x=>x.name=='odd');addChart({id:uid(),name:'x',table:q.id,kind:'col',x:q.cols[0].id,ys:[q.cols[1].id],agg:'sum'});const r=drawChart(C(),700,400),good=!new DOMParser().parseFromString(xmlOk(r.svg),'image/svg+xml').querySelector('parsererror'),b=await chPng();undo();undo();return[good,b.size>1000]}"), [True, True])
     # formulas
     J("addTables([makeTable('f',['a','b c','d'],[[1,2,'2024-01-01'],[4,0,'2024-03-01'],[null,5,null]])])")
     def f(x): return J("x=>{const t={...T(),cols:[...T().cols,{id:'z',name:'r',formula:x,type:'number'}],rows:T().rows.map(r=>[...r,null])};recalc(t);return t.cols[3].err||t.rows.map(r=>r[3])}", x)
